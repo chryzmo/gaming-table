@@ -30,6 +30,7 @@ removing a direct dependency. Lockfiles (`go.sum`,
 | Vitest, jsdom, Testing Library (`react`, `dom`, `jest-dom`) | MIT | Unit tests |
 | `@playwright/test` | Apache-2.0 | End-to-end tests |
 | golangci-lint | GPL-3.0 | Go linting (external tool, not linked) |
+| gitleaks 8.30.1 | MIT | Secret scanning in Git hooks and CI (external tool) |
 | `golang`, `node` Docker images | BSD-3-Clause / MIT plus OS package licenses | Build stages only |
 
 The transitive npm development tree (checked 2026-12-04) contains MIT, ISC,

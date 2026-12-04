@@ -97,6 +97,17 @@ decide how the TURN/TLS listener gets its certificate (shared with Caddy, or
 routed through Caddy), document required ports, and test calls across distinct
 real networks.
 
+## Post-M0 tooling (2026-12-04)
+
+**D18. Plain-shell Git hooks with gitleaks.** Hooks live in `.githooks/` and are
+enabled with `git config core.hooksPath` (`make hooks`). This avoids adding a
+hook framework (pre-commit/Python, husky, lefthook) for a few checks. gitleaks
+(MIT, pinned, checksum-verified installer) scans staged changes. CI scans the
+full history, so `--no-verify` cannot quietly land a secret. Text that must
+never be committed but is itself private (such as maintainer hostnames) goes
+in the untracked `.git/info/forbidden-patterns`, which both hooks enforce.
+The hooks have regression tests (`scripts/test-pre-commit.sh`) that run in CI.
+
 ## Open questions for the maintainer
 
 - Final product name (see D1); due before the first public release (M7).

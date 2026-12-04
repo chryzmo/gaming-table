@@ -17,6 +17,22 @@ env:
   GOLANGCI_LINT_VERSION: v2.15.0
 
 jobs:
+  secrets:
+    name: Secret scan and pre-commit hook tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # scan the full history, not just the latest commit
+      - name: Install gitleaks
+        run: |
+          scripts/install-gitleaks.sh "$HOME/.local/bin"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Scan history for secrets
+        run: gitleaks git --redact --no-banner --verbose .
+      - name: Pre-commit hook tests
+        run: scripts/test-pre-commit.sh
+
   go:
     name: Go (format, vet, lint, test)
     runs-on: ubuntu-latest

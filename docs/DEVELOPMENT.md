@@ -9,6 +9,7 @@
 | npm | bundled with Node | Lockfile: `web/package-lock.json` |
 | GNU Make | any recent | Local equivalents of CI checks |
 | golangci-lint | v2.15.0 | `make tools` installs it into `$(go env GOPATH)/bin` |
+| gitleaks | 8.30.1 | Secret scanner; `make tools` installs it (checksum-verified) |
 | Docker + Compose v2 | recent | Needed only for container builds and `make up` |
 
 No CGO toolchain is needed: SQLite uses the pure-Go `modernc.org/sqlite` driver.
@@ -16,9 +17,12 @@ No CGO toolchain is needed: SQLite uses the pure-Go `modernc.org/sqlite` driver.
 First-time setup:
 
 ```sh
-make tools   # golangci-lint (skip if already installed)
-make setup   # npm ci + Playwright Chromium
+make tools   # golangci-lint and gitleaks (skip if already installed)
+make setup   # Git hooks, npm ci, Playwright Chromium
 ```
+
+Make sure `$(go env GOPATH)/bin` is on your `PATH`, or the hooks will not find
+the tools.
 
 On a fresh Linux machine Playwright may also need system libraries:
 `cd web && sudo npx playwright install-deps chromium`.
@@ -71,21 +75,66 @@ Set through environment variables (see `.env.example`):
 
 Invalid values stop the server at startup with a clear message.
 
+## Git hooks
+
+`make setup` (or `make hooks`) sets `core.hooksPath` to `.githooks/`.
+
+**pre-commit** checks the staged changes, cheapest checks first, and blocks the commit on any failure:
+
+1. Forbidden files: `.env` and variants (`.env.example` is allowed), SQLite
+   databases, private keys and keystores, `data/`, `node_modules/` and build output.
+2. Files over 1 MiB.
+3. Whitespace errors and leftover merge-conflict markers.
+4. Secrets, scanned with gitleaks. Findings show file, line and rule, with the
+   value redacted.
+5. Local forbidden patterns (see below).
+6. If Go files are staged: gofmt, `go mod tidy`, `go vet`, golangci-lint and `go test ./...`.
+7. If `web/` files are staged: Prettier and ESLint on the staged files,
+   `tsc`, and Vitest tests related to the staged files (all tests if
+   configuration or dependencies changed).
+
+The Go and web checks run against the working tree. With a partially staged
+file, they check your full working copy.
+
+**commit-msg** rejects commit messages that match a local forbidden pattern.
+
+**Local forbidden patterns.** List text that must never be committed in
+`.git/info/forbidden-patterns`, one case-insensitive extended regular
+expression per line (`#` starts a comment). Typical entries are personal
+hostnames, internal URLs or names. The file lives inside `.git/` and is never
+committed, so the protected text never reaches the repository.
+
+**False positives.** If gitleaks flags something that is definitely not a
+secret, add `gitleaks:allow` in a comment on that line. For test fixtures,
+build secret-shaped strings at runtime instead (as `scripts/test-pre-commit.sh`
+does). Never add a real secret to an allowlist. If a real credential was
+committed, even locally, rotate it.
+
+**Bypassing.** `git commit --no-verify` skips the hooks. CI repeats every check
+and scans the full history for secrets, so bypassed problems still fail the
+pull request.
+
+`make test-hooks` runs the hook regression tests in a throwaway repository.
+`make secrets` scans the full history and working tree.
+
 ## Checks
 
 `make check` runs everything CI runs except the container build:
 
 | Command | What it runs |
 |---|---|
+| `make secrets` | gitleaks over the full Git history and the working tree |
 | `make lint` | gofmt check, `go vet`, golangci-lint, Prettier check, ESLint, `tsc` |
 | `make test` | `go test -race ./...`, Vitest |
 | `make build` | Vite production build, static Go binary in `bin/` |
 | `make e2e` | Playwright against the real Go server serving `web/dist` |
+| `make test-hooks` | Regression tests for the Git hooks |
 | `make docker-build` | Container image for the local platform |
 | `make fmt` | Applies Go and frontend formatting |
 
-CI (`.github/workflows/ci.yml`) runs Go, frontend and E2E jobs on every
-push to `main` and every pull request. It also builds the image for
+CI (`.github/workflows/ci.yml`) runs a secret scan of the full history,
+the hook tests, and Go, frontend and E2E jobs on every push to `main` and
+every pull request. It also builds the image for
 `linux/amd64` and `linux/arm64` (without pushing) and runs a Compose smoke test.
 
 ## Repository layout
@@ -97,6 +146,8 @@ internal/server/          HTTP handler: API routes, middleware, static frontend
 internal/storage/         SQLite connection settings and migration runner
 internal/storage/migrations/  Embedded, versioned SQL migrations
 api/openapi.yaml          HTTP API contract (keep in sync with internal/server)
+.githooks/                Git hooks (pre-commit, commit-msg); enabled by make hooks
+scripts/                  Tool installer and hook regression tests
 web/                      React + TypeScript frontend (Vite)
 web/src/                  Application source and Vitest unit tests
 web/e2e/                  Playwright end-to-end tests
