@@ -4,6 +4,8 @@ import (
 	"log/slog"
 	"net/http"
 	"time"
+
+	"github.com/chryzmo/gaming-table/internal/httpapi"
 )
 
 // contentSecurityPolicy allows only same-origin resources. Media (LiveKit)
@@ -51,7 +53,7 @@ func recoverPanics(logger *slog.Logger, next http.Handler) http.Handler {
 					panic(v)
 				}
 				logger.ErrorContext(r.Context(), "panic serving request", "path", r.URL.Path, "panic", v)
-				writeError(w, http.StatusInternalServerError, "internal", "internal server error")
+				httpapi.Internal(w)
 			}
 		}()
 		next.ServeHTTP(w, r)

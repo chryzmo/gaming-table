@@ -16,5 +16,3 @@ Rules:
   release-note documentation, and must never happen silently.
 - Prefer `STRICT` tables and explicit `FOREIGN KEY ... ON DELETE` behavior.
   Foreign keys are enabled on every connection.
-
-No migrations exist yet; the first schema arrives with milestone M1.

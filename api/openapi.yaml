@@ -1,17 +1,26 @@
 openapi: 3.1.0
 info:
   title: Gaming Table HTTP API
-  version: 0.0.0
+  version: 0.1.0
   description: |
     REST API served by the Go server under /api. Keep this document in sync
-    with internal/server as endpoints are added. Real-time session traffic
-    uses a separate application WebSocket protocol (documented from M3).
+    with the handlers as endpoints are added. Real-time session traffic uses
+    a separate application WebSocket protocol.
+
+    **Cross-origin protection.** State-changing requests (POST, PUT, PATCH,
+    DELETE) sent cross-site by a browser are rejected with 403 `cross_origin`
+    (Sec-Fetch-Site / Origin checks).
+
+    **Request bodies** must be `application/json`, at most 16 KiB, with no
+    unknown fields.
   license:
     name: AGPL-3.0-only
     identifier: AGPL-3.0-only
 servers:
   - url: /
     description: The installation serving this document (same origin).
+security:
+  - dmSession: []
 paths:
   /api/health:
     get:
@@ -34,7 +43,95 @@ paths:
               schema:
                 $ref: '#/components/schemas/Health'
               example: { status: unavailable }
+  /api/auth/login:
+    post:
+      operationId: login
+      summary: DM sign-in
+      description: |
+        Verifies the username and password and sets the HttpOnly session
+        cookie. Unknown usernames, wrong passwords and disabled accounts all
+        return the same 401 response. Failed attempts are throttled per
+        username and per client address.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Signed in. The session cookie is set.
+          headers:
+            Set-Cookie:
+              description: '`__Host-gt_dm` (or `gt_dm` when GT_COOKIE_SECURE=false); HttpOnly, SameSite=Strict, Path=/, 30-day expiry.'
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DMAccount'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          description: Invalid credentials (`invalid_credentials`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          $ref: '#/components/responses/CrossOrigin'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          description: Too many failed attempts (`rate_limited`).
+          headers:
+            Retry-After:
+              description: Seconds until sign-in may be retried.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/auth/logout:
+    post:
+      operationId: logout
+      summary: Sign out this browser
+      description: Revokes the current session (if any) and clears the cookie. Always succeeds.
+      security: []
+      responses:
+        '204':
+          description: Signed out.
+        '403':
+          $ref: '#/components/responses/CrossOrigin'
+  /api/auth/session:
+    get:
+      operationId: getSession
+      summary: Current sign-in state
+      description: Returns the signed-in DM, or `dm` null. Not being signed in is not an error.
+      security: []
+      responses:
+        '200':
+          description: Current state.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+              examples:
+                signedIn:
+                  value: { dm: { id: z6nm4ta76caj3ffj4vz3c3zvby, username: alice } }
+                signedOut:
+                  value: { dm: null }
 components:
+  securitySchemes:
+    dmSession:
+      type: apiKey
+      in: cookie
+      name: __Host-gt_dm
+      description: DM session cookie set by /api/auth/login (`gt_dm` when GT_COOKIE_SECURE=false).
   schemas:
     Health:
       type: object
@@ -44,10 +141,40 @@ components:
         status:
           type: string
           enum: [ok, unavailable]
+    LoginRequest:
+      type: object
+      required: [username, password]
+      additionalProperties: false
+      properties:
+        username:
+          type: string
+          description: Case-insensitive.
+        password:
+          type: string
+          format: password
+          maxLength: 1024
+    DMAccount:
+      type: object
+      required: [id, username]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          description: Opaque identifier.
+        username:
+          type: string
+          pattern: '^[a-z0-9][a-z0-9._-]{2,31}$'
+    Session:
+      type: object
+      required: [dm]
+      additionalProperties: false
+      properties:
+        dm:
+          oneOf:
+            - $ref: '#/components/schemas/DMAccount'
+            - type: 'null'
     Error:
-      description: |
-        Error envelope returned on failure by every API endpoint, and with
-        404 for unknown paths under /api. Referenced by endpoints from M1.
+      description: Error envelope returned on failure by every API endpoint, and with 404 for unknown paths under /api.
       type: object
       required: [error]
       properties:
@@ -57,7 +184,35 @@ components:
           properties:
             code:
               type: string
-              description: Stable machine-readable code, e.g. not_found.
+              description: |
+                Stable machine-readable code: invalid_json, unsupported_media_type,
+                too_large, cross_origin, unauthorized, invalid_credentials,
+                rate_limited, not_found, internal.
             message:
               type: string
               description: Human-readable message; never contains internal details.
+  responses:
+    BadRequest:
+      description: Malformed request (`invalid_json`).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    CrossOrigin:
+      description: Cross-site browser request rejected (`cross_origin`).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    TooLarge:
+      description: Request body over 16 KiB (`too_large`).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    UnsupportedMediaType:
+      description: Body is not application/json (`unsupported_media_type`).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
