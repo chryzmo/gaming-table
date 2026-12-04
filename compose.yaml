@@ -1,0 +1,30 @@
+# Local development / evaluation stack. This is not yet the production
+# deployment: HTTPS (Caddy), LiveKit media and TURN are added in later
+# milestones (M2, M7). See docs/DEVELOPMENT.md.
+name: gaming-table
+
+services:
+  app:
+    build:
+      context: .
+      args:
+        VERSION: ${GT_VERSION:-dev}
+    image: gaming-table:${GT_VERSION:-dev}
+    restart: unless-stopped
+    ports:
+      - "${GT_HOST_BIND:-127.0.0.1}:${GT_HOST_PORT:-8080}:8080"
+    environment:
+      GT_LOG_LEVEL: ${GT_LOG_LEVEL:-info}
+      GT_LOG_FORMAT: ${GT_LOG_FORMAT:-json}
+    volumes:
+      - app-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+volumes:
+  app-data:

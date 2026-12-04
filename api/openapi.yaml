@@ -1,0 +1,63 @@
+openapi: 3.1.0
+info:
+  title: Gaming Table HTTP API
+  version: 0.0.0
+  description: |
+    REST API served by the Go server under /api. Keep this document in sync
+    with internal/server as endpoints are added. Real-time session traffic
+    uses a separate application WebSocket protocol (documented from M3).
+  license:
+    name: AGPL-3.0-only
+    identifier: AGPL-3.0-only
+servers:
+  - url: /
+    description: The installation serving this document (same origin).
+paths:
+  /api/health:
+    get:
+      operationId: getHealth
+      summary: Liveness and database readiness
+      description: Unauthenticated. Used by container health checks and the frontend.
+      security: []
+      responses:
+        '200':
+          description: Server and database are healthy.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+              example: { status: ok }
+        '503':
+          description: Server is running but the database is unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+              example: { status: unavailable }
+components:
+  schemas:
+    Health:
+      type: object
+      required: [status]
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum: [ok, unavailable]
+    Error:
+      description: |
+        Error envelope returned on failure by every API endpoint, and with
+        404 for unknown paths under /api. Referenced by endpoints from M1.
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              description: Stable machine-readable code, e.g. not_found.
+            message:
+              type: string
+              description: Human-readable message; never contains internal details.

@@ -1,0 +1,14 @@
+# Keep the build context small and free of local state or secrets.
+.git
+.github
+.env
+data
+bin
+docs
+**/node_modules
+web/dist
+web/playwright-report
+web/test-results
+web/.e2e-data
+**/*.db
+**/*.db-*

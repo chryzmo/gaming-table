@@ -1,0 +1,44 @@
+# Dependencies and licenses
+
+The application is AGPL-3.0-only. Only dependencies under licenses compatible
+with distribution under the AGPL are permitted. Update this file when adding or
+removing a direct dependency. Lockfiles (`go.sum`,
+`web/package-lock.json`) are the authoritative version record.
+
+## Shipped in the container image
+
+| Component | License | Purpose |
+|---|---|---|
+| `modernc.org/sqlite` | BSD-3-Clause | Pure-Go SQLite driver |
+| └ `modernc.org/libc`, `mathutil`, `memory` | BSD-3-Clause | Driver runtime |
+| └ `github.com/google/uuid` | BSD-3-Clause | Driver transitive dependency |
+| └ `github.com/dustin/go-humanize` | MIT | Driver transitive dependency |
+| └ `github.com/remyoudompheng/bigfft` | BSD-3-Clause | Driver transitive dependency |
+| └ `golang.org/x/sys` | BSD-3-Clause | Driver transitive dependency |
+| Go standard library | BSD-3-Clause | Compiled into the binary |
+| `react`, `react-dom` (+ `scheduler`) | MIT | UI; bundled into `web/dist` |
+| `gcr.io/distroless/static-debian13` | Apache-2.0 plus Debian package licenses | Runtime base image |
+
+## Development and build only (not shipped)
+
+| Tool | License | Purpose |
+|---|---|---|
+| TypeScript 6.0 | Apache-2.0 | Type checking |
+| Vite, `@vitejs/plugin-react` | MIT | Dev server and bundler |
+| ESLint, `@eslint/js`, `typescript-eslint`, `eslint-plugin-react-hooks`, `eslint-config-prettier`, `globals` | MIT | Linting |
+| Prettier | MIT | Formatting |
+| Vitest, jsdom, Testing Library (`react`, `dom`, `jest-dom`) | MIT | Unit tests |
+| `@playwright/test` | Apache-2.0 | End-to-end tests |
+| golangci-lint | GPL-3.0 | Go linting (external tool, not linked) |
+| `golang`, `node` Docker images | BSD-3-Clause / MIT plus OS package licenses | Build stages only |
+
+The transitive npm development tree (checked 2026-12-04) contains MIT, ISC,
+Apache-2.0, BSD-2/3-Clause, BlueOak-1.0.0, MPL-2.0 (Lightning CSS, used by Vite at
+build time) and CC-BY-4.0 (caniuse-lite browser data). None of these packages
+are shipped in the built frontend.
+
+## Bundled artwork
+
+None yet. Artwork arrives with tokens (M3/M5) and must be CC0 or CC BY 4.0 (or
+otherwise permit redistribution and commercial use), with provenance recorded in
+an asset manifest.

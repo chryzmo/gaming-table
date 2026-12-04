@@ -1,0 +1,136 @@
+# Development guide
+
+## Prerequisites
+
+| Tool | Version | Notes |
+|---|---|---|
+| Go | 1.27+ | Version pinned in `go.mod` |
+| Node.js | 22.22+, 24.15+ or 26+ | CI and the container build use Node 24 |
+| npm | bundled with Node | Lockfile: `web/package-lock.json` |
+| GNU Make | any recent | Local equivalents of CI checks |
+| golangci-lint | v2.15.0 | `make tools` installs it into `$(go env GOPATH)/bin` |
+| Docker + Compose v2 | recent | Needed only for container builds and `make up` |
+
+No CGO toolchain is needed: SQLite uses the pure-Go `modernc.org/sqlite` driver.
+
+First-time setup:
+
+```sh
+make tools   # golangci-lint (skip if already installed)
+make setup   # npm ci + Playwright Chromium
+```
+
+On a fresh Linux machine Playwright may also need system libraries:
+`cd web && sudo npx playwright install-deps chromium`.
+
+## Running locally
+
+**Option A: hot reload (recommended while coding).** Use two terminals:
+
+```sh
+make dev-server   # Go API on http://127.0.0.1:8080 (data in ./data)
+make dev-web      # Vite on http://localhost:5173, proxies /api to :8080
+```
+
+Open http://localhost:5173. Restart `make dev-server` after Go changes.
+
+**Option B: production-like single process.**
+
+```sh
+make run          # builds web + server, serves both on http://localhost:8080
+```
+
+**Option C: Docker Compose.**
+
+```sh
+cp .env.example .env   # optional; defaults work without it
+make up                # build image, start, wait until healthy
+make logs
+make down              # stops; the data volume is kept
+```
+
+The app is published on `127.0.0.1:8080` only. The Compose stack is for local
+development and evaluation, not production. Production deployment (HTTPS via
+Caddy, LiveKit media and TURN, backups) is specified for later milestones.
+Browsers allow camera and microphone only in a secure context: `localhost`
+qualifies, but any other host will require HTTPS.
+
+To delete local Compose data: `docker compose down --volumes` (**irreversible**).
+
+## Configuration
+
+Set through environment variables (see `.env.example`):
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `GT_ADDR` | `:8080` | HTTP listen address |
+| `GT_DATA_DIR` | `data` | Directory for the SQLite database (and later, assets) |
+| `GT_WEB_DIR` | *(empty)* | Compiled frontend directory; empty serves the API only |
+| `GT_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
+| `GT_LOG_FORMAT` | `json` | `json` or `text` |
+
+Invalid values stop the server at startup with a clear message.
+
+## Checks
+
+`make check` runs everything CI runs except the container build:
+
+| Command | What it runs |
+|---|---|
+| `make lint` | gofmt check, `go vet`, golangci-lint, Prettier check, ESLint, `tsc` |
+| `make test` | `go test -race ./...`, Vitest |
+| `make build` | Vite production build, static Go binary in `bin/` |
+| `make e2e` | Playwright against the real Go server serving `web/dist` |
+| `make docker-build` | Container image for the local platform |
+| `make fmt` | Applies Go and frontend formatting |
+
+CI (`.github/workflows/ci.yml`) runs Go, frontend and E2E jobs on every
+push to `main` and every pull request. It also builds the image for
+`linux/amd64` and `linux/arm64` (without pushing) and runs a Compose smoke test.
+
+## Repository layout
+
+```
+cmd/gaming-table/         Server binary; subcommands serve, healthcheck, version
+internal/config/          Environment configuration
+internal/server/          HTTP handler: API routes, middleware, static frontend
+internal/storage/         SQLite connection settings and migration runner
+internal/storage/migrations/  Embedded, versioned SQL migrations
+api/openapi.yaml          HTTP API contract (keep in sync with internal/server)
+web/                      React + TypeScript frontend (Vite)
+web/src/                  Application source and Vitest unit tests
+web/e2e/                  Playwright end-to-end tests
+Dockerfile, compose.yaml  Container image and local Compose stack
+docs/                     Product, architecture, roadmap, decisions, dependencies
+```
+
+Add new backend packages only when a milestone needs them, following the
+boundaries in [ARCHITECTURE.md](ARCHITECTURE.md).
+
+## Conventions
+
+- **Go:** gofmt/goimports, `go vet` and golangci-lint must be clean. Log with
+  structured `log/slog`, and never log credentials, invitation secrets or
+  query strings. Use parameterized SQL only.
+- **Migrations:** see `internal/storage/migrations/README.md`. They are
+  forward-only, numbered contiguously and never edited after commit. The
+  server refuses to start against a newer or divergent schema.
+- **API:** errors use the envelope `{"error":{"code","message"}}`. Update
+  `api/openapi.yaml` in the same change as any endpoint.
+- **Frontend:** TypeScript strict mode (plus `noUncheckedIndexedAccess` and
+  `exactOptionalPropertyTypes`), type-aware ESLint and Prettier. Treat all
+  server data as `unknown` until validated.
+- **Security headers:** every response carries a same-origin
+  Content-Security-Policy, `nosniff`, `X-Frame-Options: DENY` and
+  `Referrer-Policy: no-referrer`. The frontend must not need inline scripts
+  or styles.
+- **Dependencies:** commit lockfiles. Record new direct dependencies and their
+  licenses in [DEPENDENCIES.md](DEPENDENCIES.md).
+
+## Troubleshooting
+
+- *Slow `npm` or Vitest on WSL:* keep the checkout on the Linux filesystem
+  (e.g. `~/code`) rather than `/mnt/c`. Windows-mounted drives are much slower.
+- *`GT_WEB_DIR ... has no index.html`:* run `make build-web` first.
+- *Port already in use:* set `GT_ADDR=127.0.0.1:8081` (and
+  `GT_DEV_BACKEND=http://127.0.0.1:8081` for `make dev-web`).
