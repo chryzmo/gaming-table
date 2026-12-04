@@ -46,4 +46,5 @@ Design for eight participants and six-hour sessions; the approved release gate i
 - **Clean checkout:** copied exactly the non-ignored files into an empty directory and ran `make setup && make check`. Exit 0: gofmt, go vet and golangci-lint (0 issues); Prettier, ESLint, tsc; `go test -race` (4 packages pass); Vitest (4 pass); production build; Playwright (4 pass against the real Go server).
 - **Containers:** from the clean copy, `docker compose up --build --wait` reported healthy; `/api/health` returned `{"status":"ok"}` and `/` served the UI. A multi-platform `buildx` build for linux/amd64 and linux/arm64 succeeded, and the arm64 image contains a static aarch64 binary. The arm64 image was **not executed** (no emulator or ARM host).
 - **Other checks:** actionlint found no problems in the CI workflow; `redocly lint` found `api/openapi.yaml` valid (2 accepted warnings).
-- **Not yet demonstrated:** the GitHub Actions workflow has not run on GitHub (nothing pushed).
+- **CI on GitHub:** commit `3bf7b93` pushed to `main`. GitHub Actions run 47421501507 passed all four jobs (Go, frontend, Playwright E2E, amd64+arm64 image build with Compose smoke test).
+- **Status:** M0 evidence complete. Known limitations: the arm64 image has been built but not executed, and only Chromium is covered by E2E.

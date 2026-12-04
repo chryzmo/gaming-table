@@ -8,6 +8,7 @@ VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 GOBIN := $(shell go env GOPATH)/bin
 GOLANGCI_LINT ?= $(shell command -v golangci-lint 2>/dev/null || echo $(GOBIN)/golangci-lint)
 GOLANGCI_LINT_VERSION := v2.15.0
+GITLEAKS ?= $(shell command -v gitleaks 2>/dev/null || echo $(GOBIN)/gitleaks)
 BINARY := bin/gaming-table
 NPM := npm --prefix web
 
@@ -18,13 +19,18 @@ help: ## Show this help
 ## ---- Setup ----
 
 .PHONY: setup
-setup: ## Install frontend dependencies and the Playwright browser
+setup: hooks ## Install frontend dependencies, the Playwright browser and Git hooks
 	$(NPM) ci
 	cd web && npx playwright install chromium
 
 .PHONY: tools
-tools: ## Install golangci-lint (pinned version) into GOPATH/bin
+tools: ## Install golangci-lint and gitleaks (pinned versions) into GOPATH/bin
 	curl -sSfL https://golangci-lint.run/install.sh | sh -s -- -b $(GOBIN) $(GOLANGCI_LINT_VERSION)
+	scripts/install-gitleaks.sh $(GOBIN)
+
+.PHONY: hooks
+hooks: ## Enable the repository's Git hooks (.githooks/pre-commit)
+	git config core.hooksPath .githooks
 
 ## ---- Development ----
 
@@ -56,7 +62,16 @@ build-server:
 ## ---- Checks ----
 
 .PHONY: check
-check: lint test build e2e ## Run everything CI runs (except the Docker image build)
+check: secrets lint test test-hooks build e2e ## Run everything CI runs (except the Docker image build)
+
+.PHONY: secrets
+secrets: ## Scan the full Git history and working tree for secrets (gitleaks)
+	$(GITLEAKS) git --redact --no-banner .
+	$(GITLEAKS) dir --redact --no-banner .
+
+.PHONY: test-hooks
+test-hooks: ## Run the pre-commit hook regression tests
+	scripts/test-pre-commit.sh
 
 .PHONY: lint
 lint: lint-go lint-web ## Run all formatters (check mode) and linters
