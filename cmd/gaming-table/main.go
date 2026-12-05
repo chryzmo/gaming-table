@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/chryzmo/gaming-table/internal/auth"
 	"github.com/chryzmo/gaming-table/internal/config"
 	"github.com/chryzmo/gaming-table/internal/server"
 	"github.com/chryzmo/gaming-table/internal/storage"
@@ -27,6 +28,7 @@ const usage = `Usage: gaming-table <command>
 
 Commands:
   serve        Run the HTTP server
+  dm           Manage DM accounts (run "gaming-table dm help")
   healthcheck  Exit 0 if the local server reports healthy (for container health checks)
   version      Print the version
 
@@ -35,12 +37,13 @@ Configuration is read from environment variables; see .env.example.
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	code := run(ctx, os.Args[1:], os.Getenv, os.Stdout, os.Stderr)
+	code := run(ctx, os.Args[1:], os.Getenv, cliIO{stdin: os.Stdin, stdout: os.Stdout, stderr: os.Stderr})
 	stop()
 	os.Exit(code)
 }
 
-func run(ctx context.Context, args []string, getenv func(string) string, stdout, stderr io.Writer) int {
+func run(ctx context.Context, args []string, getenv func(string) string, cio cliIO) int {
+	stdout, stderr := cio.stdout, cio.stderr
 	if len(args) == 0 {
 		_, _ = fmt.Fprint(stderr, usage)
 		return 2
@@ -67,6 +70,8 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 			return 1
 		}
 		return 0
+	case "dm":
+		return runDM(ctx, cfg, args[1:], cio)
 	case "healthcheck":
 		if err := healthcheck(ctx, cfg.Addr); err != nil {
 			_, _ = fmt.Fprintf(stderr, "unhealthy: %v\n", err)
@@ -97,7 +102,16 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, ready ch
 	}
 	defer func() { _ = db.Close() }()
 
-	handler, err := server.New(server.Options{Logger: logger, DB: db, WebDir: cfg.WebDir})
+	authStore := auth.NewStore(db)
+	if err := authStore.DeleteExpiredSessions(ctx); err != nil {
+		return fmt.Errorf("delete expired sessions: %w", err)
+	}
+	handler, err := server.New(server.Options{
+		Logger: logger,
+		DB:     db,
+		WebDir: cfg.WebDir,
+		APIs:   []server.API{auth.NewHandler(authStore, logger, cfg.CookieSecure)},
+	})
 	if err != nil {
 		return err
 	}
@@ -114,7 +128,10 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, ready ch
 		return fmt.Errorf("listen: %w", err)
 	}
 	logger.Info("server listening", "addr", ln.Addr().String(), "version", version,
-		"data_dir", cfg.DataDir, "web_dir", cfg.WebDir)
+		"data_dir", cfg.DataDir, "web_dir", cfg.WebDir, "cookie_secure", cfg.CookieSecure)
+	if !cfg.CookieSecure {
+		logger.Warn("GT_COOKIE_SECURE=false: cookies are sent over plain HTTP; use only for local development")
+	}
 	if ready != nil {
 		ready <- ln.Addr()
 	}

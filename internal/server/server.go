@@ -4,18 +4,24 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
 	"time"
+
+	"github.com/chryzmo/gaming-table/internal/httpapi"
 )
 
 // Pinger reports whether a dependency (the database) is reachable.
 type Pinger interface {
 	PingContext(ctx context.Context) error
+}
+
+// API is a group of routes registered on the shared mux.
+type API interface {
+	Register(mux *http.ServeMux)
 }
 
 // Options configures the handler.
@@ -24,6 +30,9 @@ type Options struct {
 	DB     Pinger
 	// WebDir is the compiled frontend directory; empty disables static serving.
 	WebDir string
+	// APIs are registered in order. Their patterns must be more specific than
+	// the /api/ catch-all.
+	APIs []API
 }
 
 // New returns the root HTTP handler.
@@ -33,8 +42,11 @@ func New(opts Options) (http.Handler, error) {
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", healthHandler(opts.DB, opts.Logger))
+	for _, api := range opts.APIs {
+		api.Register(mux)
+	}
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
-		writeError(w, http.StatusNotFound, "not_found", "no such API endpoint")
+		httpapi.WriteError(w, http.StatusNotFound, "not_found", "no such API endpoint")
 	})
 
 	if opts.WebDir != "" {
@@ -49,7 +61,14 @@ func New(opts Options) (http.Handler, error) {
 		})
 	}
 
-	return recoverPanics(opts.Logger, accessLog(opts.Logger, securityHeaders(mux))), nil
+	// Reject cross-site state-changing browser requests (CSRF). Safe methods
+	// (GET, HEAD, OPTIONS) are always allowed and must never change state.
+	csrf := http.NewCrossOriginProtection()
+	csrf.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		httpapi.WriteError(w, http.StatusForbidden, "cross_origin", "cross-origin request rejected")
+	}))
+
+	return recoverPanics(opts.Logger, accessLog(opts.Logger, securityHeaders(csrf.Handler(mux)))), nil
 }
 
 // HealthResponse is the body of GET /api/health.
@@ -61,35 +80,13 @@ func healthHandler(db Pinger, logger *slog.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 		defer cancel()
-		w.Header().Set("Cache-Control", "no-store")
 		if err := db.PingContext(ctx); err != nil {
 			logger.ErrorContext(ctx, "health check: database unavailable", "error", err)
-			writeJSON(w, http.StatusServiceUnavailable, HealthResponse{Status: "unavailable"})
+			httpapi.WriteJSON(w, http.StatusServiceUnavailable, HealthResponse{Status: "unavailable"})
 			return
 		}
-		writeJSON(w, http.StatusOK, HealthResponse{Status: "ok"})
+		httpapi.WriteJSON(w, http.StatusOK, HealthResponse{Status: "ok"})
 	}
-}
-
-// ErrorResponse is the JSON error envelope used by every API endpoint.
-type ErrorResponse struct {
-	Error ErrorBody `json:"error"`
-}
-
-// ErrorBody carries a stable machine-readable code and a human message.
-type ErrorBody struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
-}
-
-func writeError(w http.ResponseWriter, status int, code, message string) {
-	writeJSON(w, status, ErrorResponse{Error: ErrorBody{Code: code, Message: message}})
-}
-
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
 }
 
 // checkWebDir fails fast when the configured frontend directory is unusable.

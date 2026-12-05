@@ -37,6 +37,7 @@ make dev-web      # Vite on http://localhost:5173, proxies /api to :8080
 ```
 
 Open http://localhost:5173. Restart `make dev-server` after Go changes.
+You need a DM account to sign in; see below.
 
 **Option B: production-like single process.**
 
@@ -61,6 +62,31 @@ qualifies, but any other host will require HTTPS.
 
 To delete local Compose data: `docker compose down --volumes` (**irreversible**).
 
+## DM accounts (administration)
+
+There is no web registration or admin UI. DM accounts are managed only with
+the `dm` command, run against the same data directory as the server. It is
+safe to run while the server is running.
+
+```sh
+# Local (data in ./data):
+make dm-create                                   # prompts for username and password
+go run ./cmd/gaming-table dm list
+go run ./cmd/gaming-table dm reset-password alice
+go run ./cmd/gaming-table dm disable alice       # also signs alice out everywhere
+go run ./cmd/gaming-table dm enable alice
+
+# Docker Compose:
+docker compose exec app /app/gaming-table dm create alice
+docker compose exec app /app/gaming-table dm list
+```
+
+Passwords are prompted for without echo. For scripts, pass
+`--password-stdin` and supply the password on the first line of standard
+input. Passwords need at least 12 characters. Usernames are 3-32 characters
+of `a-z 0-9 . _ -` and are case-insensitive. Disabling an account or
+resetting its password takes effect immediately for every signed-in browser.
+
 ## Configuration
 
 Set through environment variables (see `.env.example`):
@@ -70,6 +96,7 @@ Set through environment variables (see `.env.example`):
 | `GT_ADDR` | `:8080` | HTTP listen address |
 | `GT_DATA_DIR` | `data` | Directory for the SQLite database (and later, assets) |
 | `GT_WEB_DIR` | *(empty)* | Compiled frontend directory; empty serves the API only |
+| `GT_COOKIE_SECURE` | `true` | Send cookies only over HTTPS. Set `false` only for plain-HTTP local use (`make dev-server`, `make run` and the local Compose stack do this). |
 | `GT_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
 | `GT_LOG_FORMAT` | `json` | `json` or `text` |
 
@@ -124,7 +151,7 @@ pull request.
 | Command | What it runs |
 |---|---|
 | `make secrets` | gitleaks over the full Git history and the working tree |
-| `make lint` | gofmt check, `go vet`, golangci-lint, Prettier check, ESLint, `tsc` |
+| `make lint` | gofmt check, `go mod tidy` check, `go vet`, golangci-lint, Prettier check, ESLint, `tsc` |
 | `make test` | `go test -race ./...`, Vitest |
 | `make build` | Vite production build, static Go binary in `bin/` |
 | `make e2e` | Playwright against the real Go server serving `web/dist` |

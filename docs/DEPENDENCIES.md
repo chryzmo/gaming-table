@@ -15,8 +15,11 @@ removing a direct dependency. Lockfiles (`go.sum`,
 | └ `github.com/dustin/go-humanize` | MIT | Driver transitive dependency |
 | └ `github.com/remyoudompheng/bigfft` | BSD-3-Clause | Driver transitive dependency |
 | └ `golang.org/x/sys` | BSD-3-Clause | Driver transitive dependency |
+| `golang.org/x/crypto` | BSD-3-Clause | Argon2id password hashing |
+| `golang.org/x/term` | BSD-3-Clause | Hidden password prompt in the CLI |
 | Go standard library | BSD-3-Clause | Compiled into the binary |
 | `react`, `react-dom` (+ `scheduler`) | MIT | UI; bundled into `web/dist` |
+| `react-router` (+ `cookie`, `set-cookie-parser`) | MIT | Client-side routing; bundled into `web/dist` |
 | `gcr.io/distroless/static-debian13` | Apache-2.0 plus Debian package licenses | Runtime base image |
 
 ## Development and build only (not shipped)
@@ -27,7 +30,7 @@ removing a direct dependency. Lockfiles (`go.sum`,
 | Vite, `@vitejs/plugin-react` | MIT | Dev server and bundler |
 | ESLint, `@eslint/js`, `typescript-eslint`, `eslint-plugin-react-hooks`, `eslint-config-prettier`, `globals` | MIT | Linting |
 | Prettier | MIT | Formatting |
-| Vitest, jsdom, Testing Library (`react`, `dom`, `jest-dom`) | MIT | Unit tests |
+| Vitest, jsdom, Testing Library (`react`, `dom`, `jest-dom`, `user-event`) | MIT | Unit tests |
 | `@playwright/test` | Apache-2.0 | End-to-end tests |
 | golangci-lint | GPL-3.0 | Go linting (external tool, not linked) |
 | gitleaks 8.30.1 | MIT | Secret scanning in Git hooks and CI (external tool) |

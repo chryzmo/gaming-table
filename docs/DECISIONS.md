@@ -108,6 +108,59 @@ never be committed but is itself private (such as maintainer hostnames) goes
 in the untracked `.git/info/forbidden-patterns`, which both hooks enforce.
 The hooks have regression tests (`scripts/test-pre-commit.sh`) that run in CI.
 
+## M1: Accounts, campaigns, invitations, waiting room
+
+Product decisions by the maintainer (2026-12-04):
+
+**D19. Admission.** When the DM starts a session, everyone in the waiting room is
+admitted. Guests with a valid invitation or guest credential who arrive while the
+session is live are admitted directly. The DM can remove any guest. The shared
+invitation is the gate; there is no per-guest approval step.
+
+**D20. Invitation revocation.** Revoking (or regenerating) the shared invitation
+blocks new joins only. Guests who already joined keep their identity and can
+return until the DM removes them individually, which revokes their credential.
+
+**D21. Camera/microphone test.** The pre-join device test arrives in M2 together
+with LiveKit and camera/mic controls. The M1 waiting room has no media.
+
+Implementation decisions:
+
+**D22. DM authentication.**
+- **Passwords:** Argon2id (`golang.org/x/crypto`) with OWASP baseline parameters
+  (19 MiB, t=2, p=1) and at most four hashes at once, which bounds memory on small
+  hosts. Parameters are stored in the hash, and outdated hashes are upgraded on the
+  next successful sign-in. Passwords need at least 12 characters (1 KiB maximum).
+  Unknown usernames are checked against a dummy hash, so response timing doesn't
+  reveal which accounts exist.
+- **Sessions:** a 256-bit random secret in an HttpOnly, SameSite=Strict cookie,
+  named `__Host-gt_dm` with `Secure` (or `gt_dm` when `GT_COOKIE_SECURE=false`).
+  The database stores only its SHA-256 hash. Sessions expire after 30 days, with no
+  sliding renewal. Every request rechecks the session against the database, so
+  logout, CLI disable and password reset take effect immediately.
+- **Sign-in throttling:** in memory, counting failures over 15 minutes: 10 per
+  username, 30 per client address. Forwarded headers are not trusted yet;
+  trusted-proxy support comes with the production reverse proxy (M7). Until then,
+  clients behind one proxy share its address limit.
+- **Cross-site request protection:** the standard library's
+  `http.CrossOriginProtection`, which checks Sec-Fetch-Site and Origin against
+  Host, plus a mandatory `application/json` content type on request bodies. No
+  public-URL setting is needed.
+- **Sign-in state:** `GET /api/auth/session` returns 200 with `{"dm": null}`
+  when signed out. Asking whether you're signed in is not an error, and a 401 here
+  would log a console error on every signed-out page load. Protected endpoints
+  still return 401.
+- **Logging:** failed sign-ins log the client address but not the username,
+  because people sometimes type a password into the username field.
+
+**D23. Identifiers and storage conventions.** IDs are random 128-bit values
+encoded as 26 lower-case base32 characters. They are never relied on as secrets.
+Timestamps are stored as Unix milliseconds in `INTEGER` columns. Resources owned
+by someone else return 404, so responses never confirm that an ID exists.
+
+**D24. Frontend routing.** `react-router` (MIT) in declarative mode. Server data is
+typed `unknown` until validated by small hand-written guards.
+
 ## Open questions for the maintainer
 
 - Final product name (see D1); due before the first public release (M7).

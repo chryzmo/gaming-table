@@ -36,7 +36,7 @@ hooks: ## Enable the repository's Git hooks (.githooks/pre-commit)
 
 .PHONY: dev-server
 dev-server: ## Run the Go server on :8080 (API only; pair with dev-web)
-	GT_LOG_FORMAT=text go run ./cmd/gaming-table serve
+	GT_LOG_FORMAT=text GT_COOKIE_SECURE=false go run ./cmd/gaming-table serve
 
 .PHONY: dev-web
 dev-web: ## Run the Vite dev server on :5173 (proxies /api to :8080)
@@ -44,7 +44,11 @@ dev-web: ## Run the Vite dev server on :5173 (proxies /api to :8080)
 
 .PHONY: run
 run: build ## Build everything and run the server with the compiled frontend on :8080
-	GT_LOG_FORMAT=text GT_WEB_DIR=web/dist ./$(BINARY) serve
+	GT_LOG_FORMAT=text GT_COOKIE_SECURE=false GT_WEB_DIR=web/dist ./$(BINARY) serve
+
+.PHONY: dm-create
+dm-create: ## Create a DM account in ./data (prompts for username and password)
+	@read -rp "Username: " u && go run ./cmd/gaming-table dm create "$$u"
 
 ## ---- Build ----
 
@@ -79,6 +83,7 @@ lint: lint-go lint-web ## Run all formatters (check mode) and linters
 .PHONY: lint-go
 lint-go:
 	@unformatted="$$(gofmt -l cmd internal)"; if [ -n "$$unformatted" ]; then echo "gofmt needed:"; echo "$$unformatted"; exit 1; fi
+	go mod tidy -diff
 	go vet ./...
 	$(GOLANGCI_LINT) run ./...
 
