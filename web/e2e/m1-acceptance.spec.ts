@@ -1,8 +1,9 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { e2eDM, e2eOtherDM, signIn, uniqueName } from './fixtures.ts';
+import { e2eDM, e2eOtherDM, mediaE2E, signIn, uniqueName } from './fixtures.ts';
 
 // M1 acceptance (docs/ROADMAP.md): guest onboarding, isolation and
-// revocation, demonstrated across separate browser profiles.
+// revocation, demonstrated across separate browser profiles. With LiveKit
+// (scripts/e2e.sh) it also shows the four guests and the DM in one call (M2).
 
 async function createCampaign(page: Page, name: string): Promise<string> {
   await page.goto('/');
@@ -27,6 +28,8 @@ test('four guests join one shared link without accounts and are admitted togethe
   page,
   browser,
 }) => {
+  // With voice/video, five browsers encode and decode video at once.
+  test.slow();
   await signIn(page, e2eDM);
   const campaignId = await createCampaign(page, uniqueName('Acceptance'));
   await page.getByRole('button', { name: 'Create invitation link' }).click();
@@ -45,6 +48,14 @@ test('four guests join one shared link without accounts and are admitted togethe
   for (const [i, g] of guests.entries()) {
     await expect(g.page.getByText(`You’re in the session, ${names[i] ?? ''}.`)).toBeVisible();
     await expect(g.page.getByRole('heading', { name: 'Players here (4)' })).toBeVisible();
+  }
+  // M2: all five are in the voice/video call together.
+  if (mediaE2E) {
+    for (const p of [page, ...guests.map((g) => g.page)]) {
+      await expect(
+        p.getByRole('list', { name: 'Call participants' }).getByRole('listitem'),
+      ).toHaveCount(5, { timeout: 20_000 });
+    }
   }
 
   // The DM's player list shows all four identities.

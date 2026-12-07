@@ -295,3 +295,35 @@ export async function fetchGuestSession(campaignId: string): Promise<GuestSessio
 }
 
 export const maxDisplayNameChars = 32;
+
+/** Credentials for joining the session's voice/video room (LiveKit). */
+export interface MediaToken {
+  url: string;
+  room: string;
+  token: string;
+  identity: string;
+}
+
+export function parseMediaToken(value: unknown): MediaToken {
+  if (
+    !isRecord(value) ||
+    typeof value.url !== 'string' ||
+    !/^wss?:\/\//.test(value.url) ||
+    typeof value.room !== 'string' ||
+    typeof value.token !== 'string' ||
+    typeof value.identity !== 'string'
+  ) {
+    throw new ApiError(0, 'invalid_response', 'unexpected media token response');
+  }
+  return { url: value.url, room: value.room, token: value.token, identity: value.identity };
+}
+
+/**
+ * Requests a short-lived media token. Errors: 503 media_unavailable (voice and
+ * video not configured), 409 not_admitted, 404 (no access), 429 (throttled).
+ */
+export async function fetchMediaToken(campaignId: string): Promise<MediaToken> {
+  return parseMediaToken(
+    await apiRequest('POST', `/api/campaigns/${encodeURIComponent(campaignId)}/media-token`),
+  );
+}

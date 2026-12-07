@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 import { ApiError, getCampaign } from './api.ts';
 import { ConfirmDialog } from './ConfirmDialog.tsx';
+import { LazyCallPanel as CallPanel } from './LazyCallPanel.tsx';
 import { DeviceCheck } from './DeviceCheck.tsx';
 import { LiveCommandError, useLiveSession, type LiveCommand } from './live.ts';
 
@@ -92,7 +93,7 @@ export function LiveSessionPanel({ campaignId }: { campaignId: string }) {
             {error}
           </p>
         )}
-        {!live && <DeviceCheck />}
+        {live ? <CallPanel campaignId={campaignId} active /> : <DeviceCheck />}
         <h3>
           {live ? 'In the session' : 'Waiting room'} ({state.participants.length})
         </h3>

@@ -44,7 +44,7 @@ dev-server: ## Run the Go server on :8080 (API only; pair with dev-web; media if
 
 .PHONY: dev-livekit
 dev-livekit: env ## Run only LiveKit from Compose, for dev-server
-	docker compose up -d livekit
+	GT_LIVEKIT_NODE_IP="$$(scripts/node-ip.sh)" docker compose up -d livekit
 
 .PHONY: dev-web
 dev-web: ## Run the Vite dev server on :5173 (proxies /api to :8080)
@@ -119,8 +119,8 @@ test-web:
 	$(NPM) test
 
 .PHONY: e2e
-e2e: build-web ## Run Playwright end-to-end tests against the real server
-	$(NPM) run e2e
+e2e: build-web ## Run Playwright end-to-end tests (starts a throwaway LiveKit if Docker is available)
+	scripts/e2e.sh
 
 ## ---- Docker ----
 
@@ -130,7 +130,7 @@ docker-build: ## Build the container image for the local platform
 
 .PHONY: up
 up: env ## Build and start the Compose stack (http://localhost:8080)
-	GT_VERSION=$(VERSION) docker compose up --build -d --wait
+	GT_VERSION=$(VERSION) GT_LIVEKIT_NODE_IP="$$(scripts/node-ip.sh)" docker compose up --build -d --wait
 
 .PHONY: down
 down: ## Stop the Compose stack (data volume is kept)

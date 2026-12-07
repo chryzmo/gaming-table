@@ -39,11 +39,14 @@ services:
     restart: unless-stopped
     user: "65532:65532"
     ports:
-      # Signalling (WebSocket), WebRTC over TCP, and a small UDP range for
-      # media (enough for one table).
+      # Signalling (WebSocket) on the host bind address. Media (WebRTC over
+      # TCP, and a small UDP range: enough for one table) on the address
+      # advertised to browsers, which can't be loopback: browsers don't send
+      # media there. `make up` detects it (scripts/node-ip.sh). Media is
+      # authenticated per session (ICE credentials and DTLS).
       - "${GT_HOST_BIND:-127.0.0.1}:7880:7880"
-      - "${GT_HOST_BIND:-127.0.0.1}:7881:7881"
-      - "${GT_HOST_BIND:-127.0.0.1}:50000-50100:50000-50100/udp"
+      - "${GT_LIVEKIT_NODE_IP:-127.0.0.1}:7881:7881"
+      - "${GT_LIVEKIT_NODE_IP:-127.0.0.1}:50000-50100:50000-50100/udp"
     environment:
       LIVEKIT_KEYS: "${GT_LIVEKIT_API_KEY:?run make env}: ${GT_LIVEKIT_API_SECRET:?run make env}"
       LIVEKIT_CONFIG: |
@@ -54,6 +57,11 @@ services:
           port_range_end: 50100
           use_external_ip: false
           node_ip: ${GT_LIVEKIT_NODE_IP:-127.0.0.1}
+          # LiveKit otherwise sends every browser to Google's and Twilio's
+          # public STUN servers. Only ever name our own host here (the remote
+          # install serves STUN on 3478; locally nothing needs it).
+          stun_servers:
+            - ${GT_LIVEKIT_NODE_IP:-127.0.0.1}:3478
         webhook:
           api_key: ${GT_LIVEKIT_API_KEY}
           urls:
