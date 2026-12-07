@@ -19,8 +19,8 @@ Prioritize real media connectivity early. Do not wait until M7 to discover NAT/T
 All criteria below are mandatory and initially unverified. Record evidence (commit, test command/result, environment, date and known limitations) before checking each item.
 
 - [ ] A new administrator can deploy the application using the documented Docker Compose instructions. (Manual clean-host install.)
-- [ ] A DM can create and manage multiple private campaigns. (E2E and isolation tests.)
-- [ ] Four guests can join using a shared invitation without creating accounts. (Multi-browser E2E.)
+- [x] A DM can create and manage multiple private campaigns. (E2E and isolation tests.) *Evidence: M1 below.*
+- [ ] Four guests can join using a shared invitation without creating accounts. (Multi-browser E2E.) *Partial (M1): joining, waiting room and admission demonstrated with four guest browsers; joining the voice/video call arrives in M2.*
 - [ ] Five participants can maintain a four-hour voice and video session. (Real media soak test, record interruptions and recovery.)
 - [ ] Participants can independently control microphones, cameras and local display modes. (Real media and E2E.)
 - [ ] The DM can upload maps, images and custom tokens. (E2E plus malformed upload tests.)
@@ -31,7 +31,7 @@ All criteria below are mandatory and initially unverified. Record evidence (comm
 - [ ] Participants can roll generic dice expressions and see authorized results. (Unit and multi-client integration.)
 - [ ] Campaign state survives application restarts. (Integration and restore drill.)
 - [ ] Disconnected participants can reconnect and recover current state. (Network interruption tests.)
-- [ ] Guests cannot access other campaigns or unpublished assets. (Negative HTTP, WebSocket and media authorization tests.)
+- [ ] Guests cannot access other campaigns or unpublished assets. (Negative HTTP, WebSocket and media authorization tests.) *Partial (M1): HTTP and WebSocket campaign isolation tested; media (M2) and assets (M3) pending.*
 - [ ] No mandatory paid services, telemetry or external accounts are required. (Configuration/dependency audit and self-hosted deployment.)
 - [ ] Bundled artwork has documented redistribution and commercial-use rights. (Asset manifest audit.)
 
@@ -48,3 +48,47 @@ Design for eight participants and six-hour sessions; the approved release gate i
 - **Other checks:** actionlint found no problems in the CI workflow; `redocly lint` found `api/openapi.yaml` valid (2 accepted warnings).
 - **CI on GitHub:** commit `3bf7b93` pushed to `main`. GitHub Actions run 47421501507 passed all four jobs (Go, frontend, Playwright E2E, amd64+arm64 image build with Compose smoke test).
 - **Status:** M0 evidence complete. Known limitations: the arm64 image has been built but not executed, and only Chromium is covered by E2E.
+
+### M1: Accounts, campaigns, invitations, waiting room (2026-12-07)
+- **Delivered in five slices:** PR #2 (DM accounts, CLI, sign-in), #3 (campaigns), #4 (invitations and guest identity), #5 (WebSocket and live waiting room) and #6 (acceptance tests and this evidence). Each PR passed all five CI jobs before merge. Design records: D19–D27 in [DECISIONS.md](DECISIONS.md).
+- **Environment:** WSL2 Ubuntu (x86_64), Go 1.27.4, Node 22.23.1, Docker 29.9.3 / Compose 5.8.0, golangci-lint 2.15.0, Playwright 1.65.2 (Chromium).
+- **Automated checks:** `make check` exit 0 on branch `m1/acceptance`:
+  - gitleaks: no leaks;
+  - golangci-lint: 0 issues;
+  - `go test -race`: 11 packages;
+  - Vitest: 33 tests;
+  - hook tests: 20;
+  - production build;
+  - Playwright: 16 tests against the real server.
+- **Evidence for "integration tests for isolation, revocation and guest onboarding":**
+  - **Guest onboarding:**
+    - `e2e/m1-acceptance.spec.ts`: four separate browser profiles join through one shared link with display names only, wait, and are admitted together when the DM starts. Returning guests are recognized.
+    - `e2e/waiting-room.spec.ts`: late arrivals are admitted directly, the session survives a DM reload, and ending it returns guests to the waiting room.
+    - `internal/guest`, and `internal/session` over real WebSockets.
+  - **Isolation:**
+    - Go tests in `internal/campaign`, `internal/guest` and `internal/session` cover other DMs and anonymous callers, and guest credentials replayed or renamed across campaigns. A refused request gets the same 404 as a resource that doesn't exist.
+    - The full-stack tests `cmd/gaming-table/isolation_test.go` and `guest_flow_test.go` repeat this against the real server.
+    - Cross-origin WebSocket handshakes are refused.
+    - In the browser, `e2e/m1-acceptance.spec.ts` checks that another DM and a guest of another campaign can't reach the campaign by page, REST or WebSocket.
+  - **Revocation:**
+    - Revoked and replaced links refuse newcomers without revealing the campaign, while existing guests keep access (D20).
+    - Removing a guest revokes their credential, including a copied cookie, and closes their live connections (4001).
+    - Deleting a campaign disconnects everyone (4002).
+    - A DM who signs out, is disabled or has their password reset loses access, and live commands are refused (4003).
+    - Covered in Go tests and in `e2e/invitations.spec.ts`, `waiting-room.spec.ts` and `m1-acceptance.spec.ts`.
+  - **CLI administration:** `cmd/gaming-table/dm_test.go` covers create, list, disable, enable and reset-password, using stdin and a no-echo prompt.
+- **Docker Compose:** with a throwaway project (`docker compose -p gt-e2e up --build --wait`, port 8099):
+  - Created the DM accounts with `docker compose exec app /app/gaming-table dm create`.
+  - Ran the whole Playwright suite against the container (`GT_E2E_BASE_URL=http://127.0.0.1:8099`): 16 passed.
+  - After `docker compose restart app`: campaigns (9/9), the DM session, the guest identity and the active invitation all persisted.
+  - `dm reset-password` signed the DM out immediately.
+  - The container log contained no errors and no invitation secret.
+- **Upgrades:**
+  - Databases created by the previous release's binary were migrated by the next one and kept their data: slice 1 → 2, and `main` → slice 3. Slices 4 and 5 add no migrations.
+  - CI builds amd64 and arm64 images for every PR.
+- **Status:** M1 evidence complete. Known limitations:
+  - E2E covers Chromium only.
+  - The arm64 image is built but not executed.
+  - Throttling uses the direct peer address (no trusted-proxy support until M7).
+  - Live session state is in memory, so a restart ends live sessions by design.
+  - A DM disabled from the CLI keeps an already open live panel until their next command.

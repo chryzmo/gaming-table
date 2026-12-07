@@ -177,6 +177,26 @@ the hook tests, and Go, frontend and E2E jobs on every push to `main` and
 every pull request. It also builds the image for
 `linux/amd64` and `linux/arm64` (without pushing) and runs a Compose smoke test.
 
+### End-to-end tests against a Compose stack
+
+Set `GT_E2E_BASE_URL` to run the Playwright suite against an installation that
+is already running, instead of a server it starts itself. To test the container
+without touching your own Compose data, use a separate project name and port:
+
+```sh
+export GT_HOST_PORT=8099
+docker compose -p gt-e2e up --build --wait
+for u in e2e-dm e2e-other-dm; do
+  printf '%s\n' 'e2e only - not a real credential' |
+    docker compose -p gt-e2e exec -T app /app/gaming-table dm create "$u" --password-stdin
+done
+(cd web && GT_E2E_BASE_URL=http://127.0.0.1:8099 npx playwright test)
+docker compose -p gt-e2e down --volumes   # removes only the gt-e2e test data
+```
+
+The accounts must match `web/e2e/fixtures.ts`. Their throwaway password is
+used only for disposable test data.
+
 ## Repository layout
 
 ```
