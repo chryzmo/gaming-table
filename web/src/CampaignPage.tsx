@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type SubmitEvent } from 'react';
+import { useEffect, useRef, useState, type SubmitEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import {
   ApiError,
@@ -9,6 +9,9 @@ import {
   type Campaign,
 } from './api.ts';
 import { createErrorMessage } from './CampaignsPage.tsx';
+import { ConfirmDialog } from './ConfirmDialog.tsx';
+import { InvitationPanel } from './InvitationPanel.tsx';
+import { PlayersPanel } from './PlayersPanel.tsx';
 
 type PageState =
   | { status: 'loading' }
@@ -16,7 +19,7 @@ type PageState =
   | { status: 'error' }
   | { status: 'ready'; campaign: Campaign };
 
-/** One campaign: rename and delete. Invitations and players arrive in later slices. */
+/** One campaign: rename, invitation link, players and delete. */
 export function CampaignPage() {
   const { id = '' } = useParams();
   const [page, setPage] = useState<PageState>({ status: 'loading' });
@@ -152,7 +155,8 @@ function CampaignDetails({
           {error}
         </p>
       )}
-      <p className="hint">Invitations and players will appear here.</p>
+      <InvitationPanel campaignId={campaign.id} />
+      <PlayersPanel campaignId={campaign.id} />
       <div className="danger-zone">
         <button
           ref={deleteButtonRef}
@@ -166,110 +170,32 @@ function CampaignDetails({
         </button>
       </div>
       {confirmingDelete && (
-        <ConfirmDeleteDialog
-          campaign={campaign}
-          onCancel={() => {
+        <ConfirmDialog
+          title={`Delete “${campaign.name}”?`}
+          confirmLabel="Delete permanently"
+          busyLabel="Deleting…"
+          errorMessage="Could not delete. Try again."
+          danger
+          returnFocusTo={deleteButtonRef}
+          onClose={() => {
             setConfirmingDelete(false);
-            // Return focus to the control that opened the dialog.
-            requestAnimationFrame(() => deleteButtonRef.current?.focus());
           }}
-          onDeleted={() => void navigate('/', { replace: true })}
-        />
+          onConfirm={async () => {
+            try {
+              await deleteCampaign(campaign.id);
+            } catch (err) {
+              // Already gone counts as done.
+              if (!(err instanceof ApiError && err.status === 404)) throw err;
+            }
+            await navigate('/', { replace: true });
+          }}
+        >
+          <p>
+            This permanently deletes the campaign, its invitation link and its players. It can’t be
+            undone.
+          </p>
+        </ConfirmDialog>
       )}
     </section>
-  );
-}
-
-function ConfirmDeleteDialog({
-  campaign,
-  onCancel,
-  onDeleted,
-}: {
-  campaign: Campaign;
-  onCancel: () => void;
-  onDeleted: () => void;
-}) {
-  const titleId = useId();
-  const cancelRef = useRef<HTMLButtonElement>(null);
-  const [deleting, setDeleting] = useState(false);
-  const [error, setError] = useState(false);
-
-  useEffect(() => {
-    // Focus the safe choice first.
-    cancelRef.current?.focus();
-  }, []);
-
-  async function handleDelete() {
-    setDeleting(true);
-    setError(false);
-    try {
-      await deleteCampaign(campaign.id);
-      onDeleted();
-    } catch (err) {
-      // Already gone counts as done.
-      if (err instanceof ApiError && err.status === 404) {
-        onDeleted();
-        return;
-      }
-      setError(true);
-      setDeleting(false);
-    }
-  }
-
-  return (
-    <div className="backdrop">
-      <div
-        role="alertdialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        className="dialog stack"
-        onKeyDown={(e) => {
-          if (e.key === 'Escape' && !deleting) {
-            onCancel();
-            return;
-          }
-          // Keep keyboard focus inside the dialog.
-          if (e.key === 'Tab') {
-            const buttons = Array.from(e.currentTarget.querySelectorAll('button:not(:disabled)'));
-            const first = buttons.at(0);
-            const last = buttons.at(-1);
-            if (e.shiftKey && document.activeElement === first) {
-              e.preventDefault();
-              (last as HTMLElement | undefined)?.focus();
-            } else if (!e.shiftKey && document.activeElement === last) {
-              e.preventDefault();
-              (first as HTMLElement | undefined)?.focus();
-            }
-          }
-        }}
-      >
-        <h2 id={titleId}>Delete “{campaign.name}”?</h2>
-        <p>This permanently deletes the campaign. It can’t be undone.</p>
-        {error && (
-          <p role="alert" className="error">
-            Could not delete. Try again.
-          </p>
-        )}
-        <div className="button-row">
-          <button
-            ref={cancelRef}
-            type="button"
-            className="secondary"
-            disabled={deleting}
-            onClick={onCancel}
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            className="danger"
-            disabled={deleting}
-            onClick={() => void handleDelete()}
-          >
-            {deleting ? 'Deleting…' : 'Delete permanently'}
-          </button>
-        </div>
-      </div>
-    </div>
   );
 }

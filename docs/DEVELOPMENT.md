@@ -87,6 +87,16 @@ input. Passwords need at least 12 characters. Usernames are 3-32 characters
 of `a-z 0-9 . _ -` and are case-insensitive. Disabling an account or
 resetting its password takes effect immediately for every signed-in browser.
 
+### Trying the guest flow locally
+
+Sign in as a DM, open a campaign and choose **Create invitation link**. Open
+the link in a private window or another browser profile (guests are identified
+by a per-campaign cookie, so a window that shares cookies is the same guest),
+enter a display name, and you land in the waiting room. The DM's campaign page
+lists the player and can remove them or revoke the link. Revoking stops new
+joins only; players already in keep access (see D20 and D26 in
+[DECISIONS.md](DECISIONS.md)).
+
 ## Configuration
 
 Set through environment variables (see `.env.example`):
@@ -167,8 +177,14 @@ every pull request. It also builds the image for
 ## Repository layout
 
 ```
-cmd/gaming-table/         Server binary; subcommands serve, healthcheck, version
+cmd/gaming-table/         Server binary; subcommands serve, dm, healthcheck, version
+internal/auth/            DM accounts, password hashing, sign-in sessions
+internal/campaign/        Campaigns (DM-owned)
+internal/guest/           Shared invitations and accountless guest identities
 internal/config/          Environment configuration
+internal/httpapi/         JSON request/response helpers and error envelope
+internal/ratelimit/       In-memory throttling counters
+internal/token/           Random IDs, secrets and hashing
 internal/server/          HTTP handler: API routes, middleware, static frontend
 internal/storage/         SQLite connection settings and migration runner
 internal/storage/migrations/  Embedded, versioned SQL migrations

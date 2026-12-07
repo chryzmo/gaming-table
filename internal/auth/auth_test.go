@@ -448,16 +448,3 @@ func TestRequireDMPassesAccount(t *testing.T) {
 		t.Fatalf("no cookie: %d", rec.Code)
 	}
 }
-
-func TestFailureLimiterBoundsMemory(t *testing.T) {
-	c := &clock{t: time.Unix(0, 0)}
-	l := newFailureLimiter(3, time.Minute, c.now)
-	for i := range maxTrackedKeys {
-		l.fail(string(rune(i)))
-	}
-	c.advance(time.Minute)
-	l.fail("new")
-	if len(l.keys) != 1 {
-		t.Fatalf("expired keys not swept: %d", len(l.keys))
-	}
-}

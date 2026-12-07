@@ -18,6 +18,7 @@ import (
 	"github.com/chryzmo/gaming-table/internal/auth"
 	"github.com/chryzmo/gaming-table/internal/campaign"
 	"github.com/chryzmo/gaming-table/internal/config"
+	"github.com/chryzmo/gaming-table/internal/guest"
 	"github.com/chryzmo/gaming-table/internal/server"
 	"github.com/chryzmo/gaming-table/internal/storage"
 )
@@ -115,6 +116,7 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, ready ch
 		APIs: []server.API{
 			authAPI,
 			campaign.NewHandler(campaign.NewStore(db), logger, authAPI.RequireDM),
+			guest.NewHandler(guest.NewStore(db), logger, authAPI.RequireDM, cfg.CookieSecure),
 		},
 	})
 	if err != nil {

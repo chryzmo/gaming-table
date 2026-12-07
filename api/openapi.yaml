@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Gaming Table HTTP API
-  version: 0.2.0
+  version: 0.3.0
   description: |
     REST API served by the Go server under /api. Keep this document in sync
     with the handlers as endpoints are added. Real-time session traffic uses
@@ -10,6 +10,12 @@ info:
     **Cross-origin protection.** State-changing requests (POST, PUT, PATCH,
     DELETE) sent cross-site by a browser are rejected with 403 `cross_origin`
     (Sec-Fetch-Site / Origin checks).
+
+    **Guests** have no accounts. Joining through a shared invitation sets an
+    HttpOnly, SameSite=Strict cookie scoped to one campaign, named
+    `__Host-gt_g_<campaignId>` (`gt_g_<campaignId>` when
+    GT_COOKIE_SECURE=false). Invitation secrets travel only in request bodies
+    and the link fragment (`/join#<secret>`), never in URLs sent to the server.
 
     **Request bodies** must be `application/json`, at most 16 KiB, with no
     unknown fields.
@@ -240,13 +246,232 @@ paths:
           $ref: '#/components/responses/CrossOrigin'
         '404':
           $ref: '#/components/responses/NotFound'
+  /api/campaigns/{id}/invitation:
+    parameters:
+      - $ref: '#/components/parameters/CampaignID'
+    get:
+      operationId: getInvitation
+      summary: Get the state of the campaign's shared invitation
+      description: The secret is never returned after creation.
+      responses:
+        '200':
+          description: Invitation state.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Invitation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      operationId: createInvitation
+      summary: Create a new shared invitation, replacing any active one
+      description: |
+        Returns the secret exactly once; only its hash is stored. The previous
+        link stops admitting new guests. Guests who already joined are unaffected.
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreatedInvitation'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/CrossOrigin'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      operationId: revokeInvitation
+      summary: Revoke the active invitation
+      description: Blocks new joins only; guests who already joined keep access. Idempotent.
+      responses:
+        '204':
+          description: Revoked (or there was no active invitation).
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/CrossOrigin'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/campaigns/{id}/guests:
+    parameters:
+      - $ref: '#/components/parameters/CampaignID'
+    get:
+      operationId: listGuests
+      summary: List the campaign's guests, oldest first
+      responses:
+        '200':
+          description: Guests.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [guests]
+                additionalProperties: false
+                properties:
+                  guests:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Guest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/campaigns/{id}/guests/{guestID}:
+    parameters:
+      - $ref: '#/components/parameters/CampaignID'
+      - name: guestID
+        in: path
+        required: true
+        schema:
+          type: string
+    delete:
+      operationId: removeGuest
+      summary: Remove a guest, revoking their credential immediately
+      responses:
+        '204':
+          description: Removed.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/CrossOrigin'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/join/lookup:
+    post:
+      operationId: lookupInvitation
+      summary: Resolve an invitation link
+      description: |
+        A revoked link is indistinguishable from an unknown one, unless this
+        browser already holds a guest identity in the campaign. Invalid
+        attempts are throttled per client address (30 per 15 minutes).
+      security:
+        - {}
+        - guestSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LookupRequest'
+      responses:
+        '200':
+          description: The campaign the link leads to.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvitationLookup'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/CrossOrigin'
+        '404':
+          $ref: '#/components/responses/InvalidInvitation'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /api/join:
+    post:
+      operationId: joinCampaign
+      summary: Join a campaign through an invitation
+      description: |
+        Creates a guest identity and sets the guest cookie (201), or, when this
+        browser already has one in the campaign, keeps it and updates its
+        display name (200; works even if the link was since revoked). New
+        identities are throttled per client address (20 per hour); a campaign
+        holds at most 50 guests.
+      security:
+        - {}
+        - guestSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JoinRequest'
+      responses:
+        '200':
+          description: Existing identity recognized.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GuestSession'
+        '201':
+          description: New identity created; the guest cookie is set.
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GuestSession'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          $ref: '#/components/responses/CrossOrigin'
+        '404':
+          $ref: '#/components/responses/InvalidInvitation'
+        '409':
+          description: The campaign has no room for more guests (`campaign_full`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: Display name empty, over 32 characters or containing control characters (`invalid_name`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /api/play/{campaignID}/session:
+    parameters:
+      - name: campaignID
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: getGuestSession
+      summary: This browser's guest identity in a campaign
+      description: |
+        Returns nulls when the browser is not a guest of the campaign; a
+        removed or foreign credential is cleared. A valid cookie is renewed.
+      security:
+        - {}
+        - guestSession: []
+      responses:
+        '200':
+          description: Guest session, or nulls.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GuestSessionOrNone'
 components:
+  parameters:
+    CampaignID:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
   securitySchemes:
     dmSession:
       type: apiKey
       in: cookie
       name: __Host-gt_dm
       description: DM session cookie set by /api/auth/login (`gt_dm` when GT_COOKIE_SECURE=false).
+    guestSession:
+      type: apiKey
+      in: cookie
+      name: __Host-gt_g_{campaignId}
+      description: |
+        Per-campaign guest cookie set by /api/join. The real name ends with the
+        campaign ID (`gt_g_<campaignId>` when GT_COOKIE_SECURE=false).
   schemas:
     Health:
       type: object
@@ -312,6 +537,104 @@ components:
         updatedAt:
           type: string
           format: date-time
+    Invitation:
+      type: object
+      required: [active, createdAt]
+      additionalProperties: false
+      properties:
+        active:
+          type: boolean
+        createdAt:
+          type: [string, 'null']
+          format: date-time
+    CreatedInvitation:
+      type: object
+      required: [secret, invitation]
+      additionalProperties: false
+      properties:
+        secret:
+          type: string
+          pattern: '^[A-Za-z0-9_-]{43}$'
+          description: Shown once. The shareable link is `<origin>/join#<secret>`.
+        invitation:
+          $ref: '#/components/schemas/Invitation'
+    Guest:
+      type: object
+      required: [id, displayName, createdAt, lastSeenAt]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        displayName:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        lastSeenAt:
+          type: string
+          format: date-time
+          description: Updated at most hourly.
+    CampaignRef:
+      type: object
+      required: [id, name]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+    LookupRequest:
+      type: object
+      required: [secret]
+      additionalProperties: false
+      properties:
+        secret:
+          type: string
+    JoinRequest:
+      type: object
+      required: [secret, displayName]
+      additionalProperties: false
+      properties:
+        secret:
+          type: string
+        displayName:
+          type: string
+          description: Trimmed; 1-32 characters; no control characters.
+    InvitationLookup:
+      type: object
+      required: [campaign, invitationActive, guest]
+      additionalProperties: false
+      properties:
+        campaign:
+          $ref: '#/components/schemas/CampaignRef'
+        invitationActive:
+          type: boolean
+        guest:
+          oneOf:
+            - $ref: '#/components/schemas/Guest'
+            - type: 'null'
+    GuestSession:
+      type: object
+      required: [campaign, guest]
+      additionalProperties: false
+      properties:
+        campaign:
+          $ref: '#/components/schemas/CampaignRef'
+        guest:
+          $ref: '#/components/schemas/Guest'
+    GuestSessionOrNone:
+      type: object
+      required: [campaign, guest]
+      additionalProperties: false
+      properties:
+        campaign:
+          oneOf:
+            - $ref: '#/components/schemas/CampaignRef'
+            - type: 'null'
+        guest:
+          oneOf:
+            - $ref: '#/components/schemas/Guest'
+            - type: 'null'
     Error:
       description: Error envelope returned on failure by every API endpoint, and with 404 for unknown paths under /api.
       type: object
@@ -326,7 +649,8 @@ components:
               description: |
                 Stable machine-readable code: invalid_json, unsupported_media_type,
                 too_large, cross_origin, unauthorized, invalid_credentials,
-                rate_limited, not_found, invalid_name, limit_reached, internal.
+                rate_limited, not_found, invalid_name, limit_reached,
+                invalid_invitation, campaign_full, internal.
             message:
               type: string
               description: Human-readable message; never contains internal details.
@@ -371,6 +695,22 @@ components:
             $ref: '#/components/schemas/Error'
     UnsupportedMediaType:
       description: Body is not application/json (`unsupported_media_type`).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    InvalidInvitation:
+      description: Unknown, malformed or revoked invitation (`invalid_invitation`).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    RateLimited:
+      description: Too many attempts (`rate_limited`); see Retry-After.
+      headers:
+        Retry-After:
+          schema:
+            type: integer
       content:
         application/json:
           schema:

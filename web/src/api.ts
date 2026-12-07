@@ -161,3 +161,137 @@ export async function deleteCampaign(id: string): Promise<void> {
 
 /** Maximum campaign name length, matching the server. */
 export const maxCampaignNameChars = 80;
+
+/** State of a campaign's shared invitation; the secret is never returned again. */
+export interface InvitationState {
+  active: boolean;
+  createdAt: string | null;
+}
+
+function parseInvitationState(value: unknown): InvitationState {
+  if (
+    isRecord(value) &&
+    typeof value.active === 'boolean' &&
+    (value.createdAt === null || typeof value.createdAt === 'string')
+  ) {
+    return { active: value.active, createdAt: value.createdAt };
+  }
+  throw new ApiError(0, 'invalid_response', 'unexpected response from server');
+}
+
+export async function getInvitation(campaignId: string): Promise<InvitationState> {
+  return parseInvitationState(await apiRequest('GET', `${campaignPath(campaignId)}/invitation`));
+}
+
+/** Creates (or replaces) the invitation; returns the one-time secret. */
+export async function createInvitation(
+  campaignId: string,
+): Promise<{ secret: string; invitation: InvitationState }> {
+  const body = await apiRequest('POST', `${campaignPath(campaignId)}/invitation`);
+  if (isRecord(body) && typeof body.secret === 'string') {
+    return { secret: body.secret, invitation: parseInvitationState(body.invitation) };
+  }
+  throw new ApiError(0, 'invalid_response', 'unexpected response from server');
+}
+
+export async function revokeInvitation(campaignId: string): Promise<void> {
+  await apiRequest('DELETE', `${campaignPath(campaignId)}/invitation`);
+}
+
+/** The shareable link for an invitation secret. The secret stays in the fragment. */
+export function invitationLink(secret: string, origin = window.location.origin): string {
+  return `${origin}/join#${secret}`;
+}
+
+/** A campaign-scoped guest identity. */
+export interface Guest {
+  id: string;
+  displayName: string;
+  createdAt: string;
+  lastSeenAt: string;
+}
+
+export function parseGuest(value: unknown): Guest {
+  if (
+    isRecord(value) &&
+    typeof value.id === 'string' &&
+    typeof value.displayName === 'string' &&
+    typeof value.createdAt === 'string' &&
+    typeof value.lastSeenAt === 'string'
+  ) {
+    return {
+      id: value.id,
+      displayName: value.displayName,
+      createdAt: value.createdAt,
+      lastSeenAt: value.lastSeenAt,
+    };
+  }
+  throw new ApiError(0, 'invalid_response', 'unexpected response from server');
+}
+
+export async function listGuests(campaignId: string): Promise<Guest[]> {
+  const body = await apiRequest('GET', `${campaignPath(campaignId)}/guests`);
+  if (isRecord(body) && Array.isArray(body.guests)) return body.guests.map(parseGuest);
+  throw new ApiError(0, 'invalid_response', 'unexpected response from server');
+}
+
+export async function removeGuest(campaignId: string, guestId: string): Promise<void> {
+  await apiRequest('DELETE', `${campaignPath(campaignId)}/guests/${encodeURIComponent(guestId)}`);
+}
+
+export interface CampaignRef {
+  id: string;
+  name: string;
+}
+
+function parseCampaignRef(value: unknown): CampaignRef {
+  if (isRecord(value) && typeof value.id === 'string' && typeof value.name === 'string') {
+    return { id: value.id, name: value.name };
+  }
+  throw new ApiError(0, 'invalid_response', 'unexpected response from server');
+}
+
+export interface InvitationLookup {
+  campaign: CampaignRef;
+  invitationActive: boolean;
+  guest: Guest | null;
+}
+
+export async function lookupInvitation(secret: string): Promise<InvitationLookup> {
+  const body = await apiRequest('POST', '/api/join/lookup', { secret });
+  if (isRecord(body) && typeof body.invitationActive === 'boolean') {
+    return {
+      campaign: parseCampaignRef(body.campaign),
+      invitationActive: body.invitationActive,
+      guest: body.guest === null ? null : parseGuest(body.guest),
+    };
+  }
+  throw new ApiError(0, 'invalid_response', 'unexpected response from server');
+}
+
+export interface GuestSession {
+  campaign: CampaignRef;
+  guest: Guest;
+}
+
+function parseGuestSession(value: unknown): GuestSession | null {
+  if (isRecord(value) && value.guest === null && value.campaign === null) return null;
+  if (isRecord(value))
+    return { campaign: parseCampaignRef(value.campaign), guest: parseGuest(value.guest) };
+  throw new ApiError(0, 'invalid_response', 'unexpected response from server');
+}
+
+export async function joinCampaign(secret: string, displayName: string): Promise<GuestSession> {
+  const session = parseGuestSession(await apiRequest('POST', '/api/join', { secret, displayName }));
+  if (!session) throw new ApiError(0, 'invalid_response', 'unexpected response from server');
+  return session;
+}
+
+/** The browser's guest identity in a campaign, or null if it has none. */
+export async function fetchGuestSession(campaignId: string): Promise<GuestSession | null> {
+  return parseGuestSession(
+    await apiRequest('GET', `/api/play/${encodeURIComponent(campaignId)}/session`),
+  );
+}
+
+export const maxDisplayNameChars = 32;
