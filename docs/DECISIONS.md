@@ -304,6 +304,24 @@ Implementation decisions:
   (the token endpoint returns 503 `media_unavailable`). A partial configuration
   refuses to start.
 
+**D33. Pre-join camera and microphone check (implements D21).**
+- **Where:** shown in the guest waiting room, and in the DM's live-session
+  panel before the session starts.
+- **Starts only on request:** a button starts the check, so no permission
+  prompt appears unprompted. The check asks only for the kinds of device that
+  exist, so a laptop without a camera still tests its microphone.
+- **Local only:** it runs entirely in the browser with standard APIs
+  (`getUserMedia`, and an `AnalyserNode` driving a native `<meter>`). Nothing
+  is sent to the server, so there is still no media before admission.
+- **Preferences:** the chosen camera, the chosen microphone, and whether to
+  join with each one on. They are stored in this browser's `localStorage`
+  only. A saved device that is no longer present falls back to the default.
+- **Failures:** a blocked permission, missing devices, a device busy in another
+  app, or an unsupported browser each get a specific explanation, and the
+  guest can still join and listen.
+- **Releasing devices:** the preview stops when the check is closed or the
+  session starts.
+
 ## Open questions for the maintainer
 
 - Final product name (see D1); due before the first public release (M7).

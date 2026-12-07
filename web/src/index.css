@@ -294,3 +294,43 @@ button.danger {
 .player-list button {
   margin-left: auto;
 }
+
+.device-check h3 {
+  margin: 0;
+}
+
+.device-check .preview {
+  width: 100%;
+  max-width: 24rem;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: 0.5rem;
+  background: #000;
+  /* Mirror the self-view, as people expect. */
+  transform: scaleX(-1);
+}
+
+.device-check meter {
+  display: block;
+  width: 100%;
+  max-width: 24rem;
+  height: 1rem;
+}
+
+.device-check fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+
+.device-check legend {
+  font-weight: 600;
+  margin-bottom: 0.25rem;
+}
+
+label.checkbox {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: normal;
+}

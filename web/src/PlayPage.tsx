@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'react-router';
 import { fetchGuestSession, type GuestSession } from './api.ts';
+import { DeviceCheck } from './DeviceCheck.tsx';
 import { useLiveSession } from './live.ts';
 
 type PageState =
@@ -133,6 +134,7 @@ function LiveGuestView({ session }: { session: GuestSession }) {
             ? 'The session has ended. You’ll be let in when your game master starts the next one.'
             : 'You’ll be let in automatically when your game master starts the session.'}
       </p>
+      <DeviceCheck />
     </>
   );
 }
