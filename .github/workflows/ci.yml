@@ -120,7 +120,15 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - name: Validate Compose configuration
-        run: scripts/generate-env.sh && docker compose config --quiet
+        run: |
+          scripts/generate-env.sh
+          docker compose config --quiet
+          # The remote install renders, and its Caddyfile is valid.
+          GT_DOMAIN=table.example.com GT_LIVEKIT_NODE_IP=203.0.113.10 \
+            docker compose -f compose.yaml -f compose.remote.yaml config --quiet
+          docker run --rm -e GT_DOMAIN=table.example.com \
+            -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2.11.9 \
+            caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
       - name: Compose smoke test
         run: |
           docker compose up --build --detach --wait

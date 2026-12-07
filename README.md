@@ -21,6 +21,8 @@ make up            # generates .env with LiveKit keys, then Docker Compose on ht
 ```
 
 See the [development guide](docs/DEVELOPMENT.md) for hot-reload development, configuration and conventions.
+To run it on a server for players anywhere, with HTTPS and voice/video, see the
+[remote install guide](docs/REMOTE-INSTALL.md).
 
 ## Contributing to the codebase
 Read [AGENTS.md](AGENTS.md), the [product specification](docs/PRODUCT.md), [architecture](docs/ARCHITECTURE.md), [roadmap](docs/ROADMAP.md) and [decision log](docs/DECISIONS.md). Implement milestones in order. Dependencies and their licenses are listed in [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md).

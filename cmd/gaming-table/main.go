@@ -137,7 +137,8 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, ready ch
 			liveAPI,
 			session.NewMediaHandler(liveAPI, lk),
 		},
-		MediaURL: mediaURL,
+		MediaURL:       mediaURL,
+		TrustedProxies: cfg.TrustedProxies,
 	})
 	if err != nil {
 		return err

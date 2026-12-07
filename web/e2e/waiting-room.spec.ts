@@ -12,12 +12,18 @@ async function setUpCampaign(page: Page) {
   return { name, link };
 }
 
+// When a session ends, the server deletes the call's room while the browser is
+// leaving it; livekit-client then logs its data channels' closure as errors.
+// Harmless, and timing-dependent, so not counted as an application error.
+const livekitTeardownNoise =
+  /^(DataChannel error on \w+: User-Initiated Abort|publisher data channel '\w+' closed unexpectedly)/;
+
 async function joinAs(browser: Browser, link: string, displayName: string) {
   const context = await browser.newContext();
   const page = await context.newPage();
   const errors: string[] = [];
   page.on('console', (m) => {
-    if (m.type() === 'error') errors.push(m.text());
+    if (m.type() === 'error' && !livekitTeardownNoise.test(m.text())) errors.push(m.text());
   });
   await page.goto(link);
   await page.getByLabel('Your display name').fill(displayName);

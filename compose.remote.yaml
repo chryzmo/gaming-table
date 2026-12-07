@@ -1,0 +1,86 @@
+# Remote install: HTTPS with automatic Let's Encrypt certificates (Caddy) and
+# TURN for players behind restrictive networks. Layered over compose.yaml;
+# enable it by adding this line to .env:
+#
+#   COMPOSE_FILE=compose.yaml:compose.remote.yaml
+#
+# Step-by-step guide: docs/REMOTE-INSTALL.md. Production hardening (TURN over
+# TLS on 443, backups, upgrades) follows in M7.
+#
+# All services use the host's network, as LiveKit recommends: WebRTC and TURN
+# relaying don't work reliably through Docker's port mapping. Only these ports
+# face the outside, and must be open in the server's firewall:
+#   80/tcp, 443/tcp (Caddy), 7881/tcp, 3478/udp, 50000-50100/udp (LiveKit).
+# The app (8080) and LiveKit's signalling and API (7880) listen on loopback
+# only; Caddy proxies them. The server should run nothing else on these ports.
+
+services:
+  caddy:
+    image: caddy:2.11.9
+    restart: unless-stopped
+    network_mode: host
+    depends_on:
+      - app
+      - livekit
+    environment:
+      GT_DOMAIN: ${GT_DOMAIN:?set GT_DOMAIN in .env to this server's domain name}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+
+  app:
+    network_mode: host
+    ports: !reset []
+    environment:
+      GT_ADDR: 127.0.0.1:8080
+      GT_COOKIE_SECURE: "true"
+      # Browsers reach LiveKit's signalling through Caddy, on the same domain.
+      GT_LIVEKIT_URL: wss://${GT_DOMAIN}
+      GT_LIVEKIT_API_URL: http://127.0.0.1:7880
+      # Caddy, on this host, names the real client in X-Forwarded-For.
+      GT_TRUSTED_PROXIES: 127.0.0.1
+
+  livekit:
+    network_mode: host
+    ports: !reset []
+    environment:
+      LIVEKIT_CONFIG: |
+        port: 7880
+        # Signalling and API on loopback only (Caddy proxies /rtc). Media and
+        # TURN listen publicly; they are authenticated per session (ICE
+        # credentials, DTLS, short-lived TURN credentials).
+        bind_addresses:
+          - 127.0.0.1
+        rtc:
+          tcp_port: 7881
+          port_range_start: 50000
+          port_range_end: 50100
+          use_external_ip: false
+          node_ip: ${GT_LIVEKIT_NODE_IP:?set GT_LIVEKIT_NODE_IP in .env to this server's public IPv4 address}
+          # Our own TURN server answers STUN; never a third party (D35).
+          stun_servers:
+            - ${GT_DOMAIN}:3478
+        turn:
+          enabled: true
+          domain: ${GT_DOMAIN}
+          udp_port: 3478
+        webhook:
+          api_key: ${GT_LIVEKIT_API_KEY}
+          urls:
+            - http://127.0.0.1:8080/api/livekit/webhook
+        logging:
+          level: info
+
+volumes:
+  caddy-data:
+  caddy-config:

@@ -20,6 +20,13 @@ if [[ -n "$configured" ]]; then
   exit 0
 fi
 
+if [[ -f .env ]] && grep -q '^COMPOSE_FILE=.*compose\.remote\.yaml' .env; then
+  # A cloud server's own interface often has a private address behind 1:1
+  # NAT; only the operator knows the public one.
+  echo "node-ip: remote install: set GT_LIVEKIT_NODE_IP in .env to this server's public IPv4 address (docs/REMOTE-INSTALL.md)" >&2
+  exit 1
+fi
+
 ip=""
 if command -v ip >/dev/null 2>&1; then
   ip="$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p' | head -n 1)"

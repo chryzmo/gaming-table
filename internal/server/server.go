@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"os"
 	"time"
 
@@ -36,6 +37,8 @@ type Options struct {
 	// MediaURL is the LiveKit WebSocket URL browsers connect to, allowed by
 	// the Content-Security-Policy. Empty when media is disabled.
 	MediaURL string
+	// TrustedProxies are reverse proxies whose X-Forwarded-For is believed.
+	TrustedProxies []netip.Prefix
 }
 
 // New returns the root HTTP handler.
@@ -71,7 +74,7 @@ func New(opts Options) (http.Handler, error) {
 		httpapi.WriteError(w, http.StatusForbidden, "cross_origin", "cross-origin request rejected")
 	}))
 
-	return recoverPanics(opts.Logger, accessLog(opts.Logger, securityHeaders(contentSecurityPolicy(opts.MediaURL), csrf.Handler(mux)))), nil
+	return recoverPanics(opts.Logger, realClient(opts.TrustedProxies, accessLog(opts.Logger, securityHeaders(contentSecurityPolicy(opts.MediaURL), csrf.Handler(mux))))), nil
 }
 
 // HealthResponse is the body of GET /api/health.

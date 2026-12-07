@@ -1,15 +1,20 @@
 import { expect, type Page } from '@playwright/test';
 
 /** DM accounts created by the Playwright web server command (see playwright.config.ts). */
+// Throwaway credential for a disposable test database. When testing a real
+// server (GT_E2E_BASE_URL), set GT_E2E_DM_PASSWORD to a random password used
+// to create the accounts there, and disable them afterwards
+// (docs/M2-NETWORK-TEST.md).
+const e2ePassword = process.env.GT_E2E_DM_PASSWORD ?? 'e2e only - not a real credential';
+
 export const e2eDM = {
   username: 'e2e-dm',
-  // Throwaway credential for a disposable test database.
-  password: 'e2e only - not a real credential',
+  password: e2ePassword,
 } as const;
 
 export const e2eOtherDM = {
   username: 'e2e-other-dm',
-  password: 'e2e only - not a real credential',
+  password: e2ePassword,
 } as const;
 
 export const e2eAccounts = [e2eDM, e2eOtherDM] as const;
