@@ -7,10 +7,14 @@ import (
 	"errors"
 	"log/slog"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/coder/websocket"
+
+	"github.com/chryzmo/gaming-table/internal/media"
+	"github.com/chryzmo/gaming-table/internal/token"
 )
 
 // Limits.
@@ -69,10 +73,20 @@ func (c *client) deliver(b []byte) {
 }
 
 type room struct {
-	live      bool
+	live bool
+	// mediaRoom is the LiveKit room of the current live session; a new name
+	// per session makes tokens from earlier sessions useless.
+	mediaRoom string
 	startedAt time.Time
 	rev       uint64
 	clients   map[*client]struct{}
+}
+
+// MediaRooms is the part of the LiveKit client the hub needs.
+type MediaRooms interface {
+	DeleteRoom(ctx context.Context, room string) error
+	RemoveParticipant(ctx context.Context, room, identity string) error
+	ListRooms(ctx context.Context) ([]string, error)
 }
 
 // Hub holds the live state of every campaign with connections or a live
@@ -80,6 +94,9 @@ type room struct {
 type Hub struct {
 	logger *slog.Logger
 	now    func() time.Time
+	media  MediaRooms
+	// background tracks LiveKit calls made outside the lock.
+	background sync.WaitGroup
 
 	mu     sync.Mutex
 	rooms  map[string]*room
@@ -90,6 +107,106 @@ type Hub struct {
 // NewHub returns an empty Hub.
 func NewHub(logger *slog.Logger) *Hub {
 	return &Hub{logger: logger, now: time.Now, rooms: map[string]*room{}}
+}
+
+// UseMedia connects the hub to LiveKit. Call before serving.
+func (h *Hub) UseMedia(m MediaRooms) { h.media = m }
+
+// mediaCallTimeout bounds each background LiveKit call.
+const mediaCallTimeout = 10 * time.Second
+
+// async runs a LiveKit call in the background. Caller may hold h.mu.
+func (h *Hub) async(what string, fn func(context.Context, MediaRooms) error) {
+	if h.media == nil {
+		return
+	}
+	h.background.Add(1)
+	go func() {
+		defer h.background.Done()
+		ctx, cancel := context.WithTimeout(context.Background(), mediaCallTimeout)
+		defer cancel()
+		if err := fn(ctx, h.media); err != nil {
+			h.logger.Warn("livekit call failed", "call", what, "error", err)
+		}
+	}()
+}
+
+// Identities used in LiveKit for each role.
+func dmIdentity(dmID string) string       { return "dm:" + dmID }
+func guestIdentity(guestID string) string { return "guest:" + guestID }
+
+func mediaRoomName(campaignID string) string {
+	return media.RoomPrefix + campaignID + "-" + token.NewID()
+}
+
+// campaignOfMediaRoom extracts the campaign ID from a room name, or "".
+func campaignOfMediaRoom(room string) string {
+	rest, ok := strings.CutPrefix(room, media.RoomPrefix)
+	if !ok {
+		return ""
+	}
+	campaignID, _, ok := strings.Cut(rest, "-")
+	if !ok {
+		return ""
+	}
+	return campaignID
+}
+
+// MediaRoom returns the LiveKit room of the campaign's live session.
+func (h *Hub) MediaRoom(campaignID string) (string, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	r := h.rooms[campaignID]
+	if r == nil || !r.live {
+		return "", false
+	}
+	return r.mediaRoom, true
+}
+
+// isCurrentMediaRoom reports whether room belongs to a live session.
+func (h *Hub) isCurrentMediaRoom(room string) bool {
+	current, ok := h.MediaRoom(campaignOfMediaRoom(room))
+	return ok && current == room
+}
+
+// DeleteStaleMediaRoom deletes room unless it belongs to a live session.
+func (h *Hub) DeleteStaleMediaRoom(room string) {
+	if !h.isCurrentMediaRoom(room) {
+		h.async("DeleteRoom", func(ctx context.Context, m MediaRooms) error { return m.DeleteRoom(ctx, room) })
+	}
+}
+
+// CleanupStaleMediaRooms deletes this application's LiveKit rooms that
+// belong to no live session, e.g. left behind by a restart, which must end
+// live sessions. It retries while LiveKit is starting.
+func (h *Hub) CleanupStaleMediaRooms(ctx context.Context) {
+	if h.media == nil {
+		return
+	}
+	delay := 2 * time.Second
+	for attempt := 1; ; attempt++ {
+		callCtx, cancel := context.WithTimeout(ctx, mediaCallTimeout)
+		rooms, err := h.media.ListRooms(callCtx)
+		cancel()
+		if err == nil {
+			for _, room := range rooms {
+				if strings.HasPrefix(room, media.RoomPrefix) {
+					h.DeleteStaleMediaRoom(room)
+				}
+			}
+			return
+		}
+		if attempt == 8 {
+			h.logger.Warn("could not clean up stale LiveKit rooms", "error", err)
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(delay):
+		}
+		delay = min(delay*2, 30*time.Second)
+	}
 }
 
 // join adds c to its campaign and sends everyone (including c) a snapshot.
@@ -143,7 +260,7 @@ func (h *Hub) start(campaignID string) {
 	if r == nil || r.live {
 		return
 	}
-	r.live, r.startedAt = true, h.now().UTC()
+	r.live, r.startedAt, r.mediaRoom = true, h.now().UTC(), mediaRoomName(campaignID)
 	h.logger.Info("live session started", "campaign_id", campaignID)
 	h.changed(r)
 }
@@ -156,7 +273,9 @@ func (h *Hub) end(campaignID string) {
 	if r == nil || !r.live {
 		return
 	}
-	r.live, r.startedAt = false, time.Time{}
+	room := r.mediaRoom
+	r.live, r.startedAt, r.mediaRoom = false, time.Time{}, ""
+	h.async("DeleteRoom", func(ctx context.Context, m MediaRooms) error { return m.DeleteRoom(ctx, room) })
 	h.logger.Info("live session ended", "campaign_id", campaignID)
 	h.changed(r)
 }
@@ -175,6 +294,12 @@ func (h *Hub) GuestRemoved(campaignID, guestID string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if r := h.rooms[campaignID]; r != nil {
+		if r.live {
+			room, identity := r.mediaRoom, guestIdentity(guestID)
+			h.async("RemoveParticipant", func(ctx context.Context, m MediaRooms) error {
+				return m.RemoveParticipant(ctx, room, identity)
+			})
+		}
 		for c := range r.clients {
 			if c.role == RoleGuest && c.guestID == guestID {
 				c.close(CloseRemoved, "removed by the game master")
@@ -188,7 +313,11 @@ func (h *Hub) CampaignDeleted(campaignID string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if r := h.rooms[campaignID]; r != nil {
-		r.live = false
+		if r.live {
+			room := r.mediaRoom
+			h.async("DeleteRoom", func(ctx context.Context, m MediaRooms) error { return m.DeleteRoom(ctx, room) })
+		}
+		r.live, r.mediaRoom = false, ""
 		for c := range r.clients {
 			c.close(CloseCampaignDeleted, "campaign deleted")
 		}
@@ -210,14 +339,18 @@ func (h *Hub) Shutdown(ctx context.Context) {
 	h.mu.Lock()
 	h.closed = true
 	for _, r := range h.rooms {
-		r.live = false
+		if r.live {
+			room := r.mediaRoom
+			h.async("DeleteRoom", func(ctx context.Context, m MediaRooms) error { return m.DeleteRoom(ctx, room) })
+		}
+		r.live, r.mediaRoom = false, ""
 		for c := range r.clients {
 			c.close(websocket.StatusGoingAway, "server restarting")
 		}
 	}
 	h.mu.Unlock()
 	done := make(chan struct{})
-	go func() { h.active.Wait(); close(done) }()
+	go func() { h.active.Wait(); h.background.Wait(); close(done) }()
 	select {
 	case <-done:
 	case <-ctx.Done():

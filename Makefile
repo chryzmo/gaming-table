@@ -34,9 +34,17 @@ hooks: ## Enable the repository's Git hooks (.githooks/pre-commit)
 
 ## ---- Development ----
 
+.PHONY: env
+env: ## Create .env (if missing) and generate LiveKit credentials (never printed)
+	scripts/generate-env.sh
+
 .PHONY: dev-server
-dev-server: ## Run the Go server on :8080 (API only; pair with dev-web)
-	GT_LOG_FORMAT=text GT_COOKIE_SECURE=false go run ./cmd/gaming-table serve
+dev-server: ## Run the Go server on :8080 (API only; pair with dev-web; media if dev-livekit runs)
+	scripts/dev-server.sh
+
+.PHONY: dev-livekit
+dev-livekit: env ## Run only LiveKit from Compose, for dev-server
+	docker compose up -d livekit
 
 .PHONY: dev-web
 dev-web: ## Run the Vite dev server on :5173 (proxies /api to :8080)
@@ -121,7 +129,7 @@ docker-build: ## Build the container image for the local platform
 	docker build --build-arg VERSION=$(VERSION) -t gaming-table:dev .
 
 .PHONY: up
-up: ## Build and start the Compose stack (http://localhost:8080)
+up: env ## Build and start the Compose stack (http://localhost:8080)
 	GT_VERSION=$(VERSION) docker compose up --build -d --wait
 
 .PHONY: down

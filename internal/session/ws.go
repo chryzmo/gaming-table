@@ -57,6 +57,7 @@ func (h *Handler) Register(mux *http.ServeMux) {
 // authorization for later commands.
 type identity struct {
 	role        Role
+	dmID        string
 	guestID     string
 	displayName string
 	recheck     func(context.Context) error
@@ -70,7 +71,7 @@ func (h *Handler) identify(r *http.Request, campaignID string) (identity, error)
 	case err == nil:
 		_, err := h.campaigns.Get(r.Context(), dm.ID, campaignID)
 		if err == nil {
-			return identity{role: RoleDM, recheck: func(ctx context.Context) error {
+			return identity{role: RoleDM, dmID: dm.ID, recheck: func(ctx context.Context) error {
 				again, err := h.auth.CurrentDM(r.WithContext(ctx))
 				if errors.Is(err, auth.ErrNoSession) || (err == nil && again.ID != dm.ID) {
 					return errNotAllowed

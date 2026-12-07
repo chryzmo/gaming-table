@@ -120,12 +120,13 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - name: Validate Compose configuration
-        run: docker compose config --quiet
+        run: scripts/generate-env.sh && docker compose config --quiet
       - name: Compose smoke test
         run: |
           docker compose up --build --detach --wait
           curl --fail --silent --show-error http://127.0.0.1:8080/api/health
           curl --fail --silent --show-error http://127.0.0.1:8080/ | grep -q '<div id="root">'
+          curl --fail --silent --show-error http://127.0.0.1:7880/
       - name: Compose logs
         if: always()
         run: docker compose logs

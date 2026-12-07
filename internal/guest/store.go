@@ -351,6 +351,16 @@ func (s *Store) GuestSession(ctx context.Context, campaignID, credential string)
 	return c, *g, nil
 }
 
+// Exists reports whether guestID is a guest of campaignID.
+func (s *Store) Exists(ctx context.Context, campaignID, guestID string) (bool, error) {
+	var one int
+	err := s.db.QueryRowContext(ctx, `SELECT 1 FROM guests WHERE id = ? AND campaign_id = ?`, guestID, campaignID).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 func scanGuest(row interface{ Scan(...any) error }) (Guest, error) {
 	var g Guest
 	var created, seen int64

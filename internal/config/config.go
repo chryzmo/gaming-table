@@ -5,12 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"strconv"
 	"strings"
 )
 
-// Config holds process configuration. It must never contain values that are
-// unsafe to log; secrets added later need explicit redaction.
+// Config holds process configuration. Never log it whole: LiveKit.APISecret
+// is a secret (LiveKit implements slog.LogValuer with redaction).
 type Config struct {
 	// Addr is the TCP listen address for the HTTP server, e.g. ":8080".
 	Addr string
@@ -26,7 +27,34 @@ type Config struct {
 	// CookieSecure marks cookies Secure (HTTPS only). It must be true in any
 	// deployment served over HTTPS; disable only for plain-HTTP local use.
 	CookieSecure bool
+	// LiveKit configures voice and video. The zero value disables media.
+	LiveKit LiveKit
 }
+
+// LiveKit is the media server configuration.
+type LiveKit struct {
+	// URL is the WebSocket URL browsers use, e.g. wss://livekit.example.com.
+	URL string
+	// APIURL is the base URL the server uses for LiveKit's API, e.g.
+	// http://livekit:7880. Defaults to URL with ws(s) replaced by http(s).
+	APIURL    string
+	APIKey    string
+	APISecret string
+}
+
+// Enabled reports whether media is configured.
+func (l LiveKit) Enabled() bool { return l.URL != "" }
+
+// LogValue redacts the secret.
+func (l LiveKit) LogValue() slog.Value {
+	if !l.Enabled() {
+		return slog.StringValue("disabled")
+	}
+	return slog.GroupValue(slog.String("url", l.URL), slog.String("api_url", l.APIURL), slog.String("api_key", l.APIKey))
+}
+
+// MinLiveKitSecretBytes is LiveKit's own minimum API secret length.
+const MinLiveKitSecretBytes = 32
 
 // Defaults applied when a variable is unset or empty.
 const (
@@ -56,7 +84,47 @@ func Load(getenv func(string) string) (Config, error) {
 	if cfg.LogFormat != "json" && cfg.LogFormat != "text" {
 		errs = append(errs, fmt.Errorf("GT_LOG_FORMAT: must be \"json\" or \"text\", got %q", cfg.LogFormat))
 	}
+	lk, err := loadLiveKit(getenv)
+	if err != nil {
+		errs = append(errs, err)
+	}
+	cfg.LiveKit = lk
 	return cfg, errors.Join(errs...)
+}
+
+func loadLiveKit(getenv func(string) string) (LiveKit, error) {
+	lk := LiveKit{
+		URL:       strings.TrimSpace(getenv("GT_LIVEKIT_URL")),
+		APIURL:    strings.TrimSpace(getenv("GT_LIVEKIT_API_URL")),
+		APIKey:    strings.TrimSpace(getenv("GT_LIVEKIT_API_KEY")),
+		APISecret: strings.TrimSpace(getenv("GT_LIVEKIT_API_SECRET")),
+	}
+	if lk == (LiveKit{}) {
+		return lk, nil
+	}
+	var errs []error
+	u, err := url.Parse(lk.URL)
+	if err != nil || (u.Scheme != "ws" && u.Scheme != "wss") || u.Host == "" || (u.Path != "" && u.Path != "/") || u.RawQuery != "" {
+		errs = append(errs, fmt.Errorf("GT_LIVEKIT_URL: must be a ws:// or wss:// URL without a path, got %q", lk.URL))
+	}
+	lk.URL = strings.TrimSuffix(lk.URL, "/")
+	if lk.APIURL == "" && len(errs) == 0 {
+		lk.APIURL = "http" + strings.TrimPrefix(lk.URL, "ws")
+	}
+	if a, err := url.Parse(lk.APIURL); err != nil || (a.Scheme != "http" && a.Scheme != "https") || a.Host == "" {
+		errs = append(errs, fmt.Errorf("GT_LIVEKIT_API_URL: must be an http:// or https:// URL, got %q", lk.APIURL))
+	}
+	lk.APIURL = strings.TrimSuffix(lk.APIURL, "/")
+	if lk.APIKey == "" {
+		errs = append(errs, errors.New("GT_LIVEKIT_API_KEY: required when GT_LIVEKIT_URL is set"))
+	}
+	if len(lk.APISecret) < MinLiveKitSecretBytes {
+		errs = append(errs, fmt.Errorf("GT_LIVEKIT_API_SECRET: required when GT_LIVEKIT_URL is set; at least %d characters", MinLiveKitSecretBytes))
+	}
+	if len(errs) > 0 {
+		return LiveKit{}, errors.Join(errs...)
+	}
+	return lk, nil
 }
 
 func valueOr(v, fallback string) string {

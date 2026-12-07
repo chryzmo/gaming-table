@@ -19,6 +19,7 @@ import (
 	"github.com/chryzmo/gaming-table/internal/campaign"
 	"github.com/chryzmo/gaming-table/internal/config"
 	"github.com/chryzmo/gaming-table/internal/guest"
+	"github.com/chryzmo/gaming-table/internal/media"
 	"github.com/chryzmo/gaming-table/internal/server"
 	"github.com/chryzmo/gaming-table/internal/session"
 	"github.com/chryzmo/gaming-table/internal/storage"
@@ -114,6 +115,15 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, ready ch
 	campaignAPI := campaign.NewHandler(campaignStore, logger, authAPI.RequireDM)
 	guestAPI := guest.NewHandler(guest.NewStore(db), logger, authAPI.RequireDM, cfg.CookieSecure)
 	hub := session.NewHub(logger)
+	liveAPI := session.NewHandler(hub, logger, authAPI, campaignStore, guestAPI)
+	var lk *media.Client
+	mediaURL := ""
+	if cfg.LiveKit.Enabled() {
+		lk = media.New(cfg.LiveKit.URL, cfg.LiveKit.APIURL, cfg.LiveKit.APIKey, cfg.LiveKit.APISecret)
+		hub.UseMedia(lk)
+		mediaURL = cfg.LiveKit.URL
+		go hub.CleanupStaleMediaRooms(ctx)
+	}
 	campaignAPI.OnDeleted(hub.CampaignDeleted)
 	guestAPI.OnRemoved(hub.GuestRemoved)
 	handler, err := server.New(server.Options{
@@ -124,8 +134,10 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, ready ch
 			authAPI,
 			campaignAPI,
 			guestAPI,
-			session.NewHandler(hub, logger, authAPI, campaignStore, guestAPI),
+			liveAPI,
+			session.NewMediaHandler(liveAPI, lk),
 		},
+		MediaURL: mediaURL,
 	})
 	if err != nil {
 		return err
@@ -143,7 +155,10 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, ready ch
 		return fmt.Errorf("listen: %w", err)
 	}
 	logger.Info("server listening", "addr", ln.Addr().String(), "version", version,
-		"data_dir", cfg.DataDir, "web_dir", cfg.WebDir, "cookie_secure", cfg.CookieSecure)
+		"data_dir", cfg.DataDir, "web_dir", cfg.WebDir, "cookie_secure", cfg.CookieSecure, "livekit", cfg.LiveKit)
+	if !cfg.LiveKit.Enabled() {
+		logger.Warn("LiveKit is not configured (GT_LIVEKIT_URL): voice and video are disabled")
+	}
 	if !cfg.CookieSecure {
 		logger.Warn("GT_COOKIE_SECURE=false: cookies are sent over plain HTTP; use only for local development")
 	}

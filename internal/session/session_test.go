@@ -17,6 +17,7 @@ import (
 	"github.com/chryzmo/gaming-table/internal/auth"
 	"github.com/chryzmo/gaming-table/internal/campaign"
 	"github.com/chryzmo/gaming-table/internal/guest"
+	"github.com/chryzmo/gaming-table/internal/media"
 	"github.com/chryzmo/gaming-table/internal/server"
 	"github.com/chryzmo/gaming-table/internal/storage"
 )
@@ -29,7 +30,9 @@ type env struct {
 	hub *Hub
 }
 
-func newEnv(t *testing.T) *env {
+func newEnv(t *testing.T) *env { return newEnvWithMedia(t, nil) }
+
+func newEnvWithMedia(t *testing.T, lk *media.Client) *env {
 	t.Helper()
 	db, err := storage.Open(t.Context(), t.TempDir())
 	if err != nil {
@@ -47,10 +50,14 @@ func newEnv(t *testing.T) *env {
 	campH := campaign.NewHandler(campStore, logger, authH.RequireDM)
 	guestH := guest.NewHandler(guest.NewStore(db), logger, authH.RequireDM, false)
 	hub := NewHub(logger)
+	if lk != nil {
+		hub.UseMedia(lk)
+	}
+	liveH := NewHandler(hub, logger, authH, campStore, guestH)
 	campH.OnDeleted(hub.CampaignDeleted)
 	guestH.OnRemoved(hub.GuestRemoved)
 	handler, err := server.New(server.Options{Logger: logger, DB: db, APIs: []server.API{
-		authH, campH, guestH, NewHandler(hub, logger, authH, campStore, guestH),
+		authH, campH, guestH, liveH, NewMediaHandler(liveH, lk),
 	}})
 	if err != nil {
 		t.Fatal(err)

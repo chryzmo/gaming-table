@@ -15,9 +15,9 @@ Requires Go 1.27+, Node.js 22.22+/24.15+, GNU Make and, optionally, Docker with 
 make tools setup   # golangci-lint, npm dependencies, Playwright browser
 make check         # lint, unit tests, build, end-to-end tests
 make dm-create     # create a game master account (there is no web sign-up)
-make run           # serve the app on http://localhost:8080
-# or, in containers:
-make up            # Docker Compose, http://localhost:8080
+make run           # serve the app on http://localhost:8080 (no voice/video)
+# or, in containers, with voice and video (LiveKit):
+make up            # generates .env with LiveKit keys, then Docker Compose on http://localhost:8080
 ```
 
 See the [development guide](docs/DEVELOPMENT.md) for hot-reload development, configuration and conventions.
