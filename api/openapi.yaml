@@ -1,11 +1,11 @@
 openapi: 3.1.0
 info:
   title: Gaming Table HTTP API
-  version: 0.3.0
+  version: 0.4.0
   description: |
     REST API served by the Go server under /api. Keep this document in sync
     with the handlers as endpoints are added. Real-time session traffic uses
-    a separate application WebSocket protocol.
+    the application WebSocket documented in api/realtime.md.
 
     **Cross-origin protection.** State-changing requests (POST, PUT, PATCH,
     DELETE) sent cross-site by a browser are rejected with 403 `cross_origin`
@@ -340,6 +340,29 @@ paths:
           $ref: '#/components/responses/CrossOrigin'
         '404':
           $ref: '#/components/responses/NotFound'
+  /api/campaigns/{id}/live:
+    parameters:
+      - $ref: '#/components/parameters/CampaignID'
+    get:
+      operationId: liveSession
+      summary: Application WebSocket for the campaign's live session
+      description: |
+        WebSocket upgrade. The message protocol is documented in
+        api/realtime.md. The campaign's DM connects with the DM session;
+        anyone else needs this campaign's guest cookie. The Origin header must
+        match the host.
+      security:
+        - dmSession: []
+        - guestSession: []
+      responses:
+        '101':
+          description: Switched to the WebSocket protocol.
+        '403':
+          description: Cross-origin handshake rejected.
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '426':
+          description: Not a WebSocket upgrade request.
   /api/join/lookup:
     post:
       operationId: lookupInvitation

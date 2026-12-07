@@ -63,7 +63,7 @@ type SessionResponse struct {
 }
 
 func (h *Handler) session(w http.ResponseWriter, r *http.Request) {
-	a, err := h.currentDM(r)
+	a, err := h.CurrentDM(r)
 	if errors.Is(err, ErrNoSession) {
 		httpapi.WriteJSON(w, http.StatusOK, SessionResponse{})
 		return
@@ -76,7 +76,9 @@ func (h *Handler) session(w http.ResponseWriter, r *http.Request) {
 	httpapi.WriteJSON(w, http.StatusOK, SessionResponse{DM: &a})
 }
 
-func (h *Handler) currentDM(r *http.Request) (Account, error) {
+// CurrentDM returns the DM signed in on the request's browser, or
+// ErrNoSession. Unlike RequireDM it writes no response.
+func (h *Handler) CurrentDM(r *http.Request) (Account, error) {
 	c, err := r.Cookie(h.cookieName)
 	if err != nil {
 		return Account{}, ErrNoSession
@@ -180,7 +182,7 @@ func DMFromContext(ctx context.Context) (Account, bool) {
 // account or resetting its password takes effect immediately.
 func (h *Handler) RequireDM(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		a, err := h.currentDM(r)
+		a, err := h.CurrentDM(r)
 		if errors.Is(err, ErrNoSession) {
 			httpapi.Unauthorized(w)
 			return
