@@ -70,6 +70,21 @@ for f in "${staged[@]}"; do
 done
 finish
 
+step "Checking shell scripts are executable"
+# Checkouts on filesystems without Unix modes (e.g. Windows drives under WSL,
+# where core.fileMode is false) otherwise commit scripts as 100644.
+for f in "${staged[@]}"; do
+  case "$f" in
+    *.sh | .githooks/*)
+      mode="$(git ls-files -s -- "$f" | cut -d' ' -f1)"
+      if [ -n "$mode" ] && [ "$mode" != "100755" ]; then
+        fail "$f is not executable in the index; run: git update-index --chmod=+x -- '$f'"
+      fi
+      ;;
+  esac
+done
+finish
+
 step "Checking whitespace and conflict markers"
 if ! git diff --cached --check; then
   fail "fix the whitespace errors or conflict markers listed above"

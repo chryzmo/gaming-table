@@ -66,6 +66,13 @@ expect block "trailing whitespace" add notes.txt "trailing   "
 expect block "merge conflict marker" add notes.txt "$(printf '<<<<<<< HEAD\na\n=======\nb\n>>>>>>> branch')"
 expect block "GitHub token" add config.txt "token = \"$fake_token\""
 
+script_mode() { # script_mode <644|755>
+  add tool.sh "#!/bin/sh"
+  git update-index --chmod="$([ "$1" = 755 ] && echo +x || echo -x)" tool.sh
+}
+expect block "shell script without executable bit" script_mode 644
+expect allow "executable shell script" script_mode 755
+
 big() { head -c $((1024 * 1024 + 1)) /dev/zero >big.bin && git add big.bin; }
 expect block "file over 1 MiB" big
 
