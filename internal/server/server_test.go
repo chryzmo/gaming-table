@@ -265,3 +265,19 @@ func TestCrossOriginMutationsRejected(t *testing.T) {
 		t.Fatalf("same-origin request: got %d", rec.Code)
 	}
 }
+
+func TestCSPAllowsLiveKitOnlyWhenConfigured(t *testing.T) {
+	h, _ := newTestHandler(t, fakeDB{}, "")
+	if csp := do(h, http.MethodGet, "/api/health").Header().Get("Content-Security-Policy"); !strings.Contains(csp, "connect-src 'self';") {
+		t.Fatalf("without media: %s", csp)
+	}
+	withMedia, err := New(Options{Logger: slog.New(slog.DiscardHandler), DB: fakeDB{}, MediaURL: "wss://livekit.example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	csp := do(withMedia, http.MethodGet, "/api/health").Header().Get("Content-Security-Policy")
+	if !strings.Contains(csp, "connect-src 'self' wss://livekit.example.com https://livekit.example.com;") ||
+		!strings.Contains(csp, "media-src 'self' blob:") {
+		t.Fatalf("with media: %s", csp)
+	}
+}

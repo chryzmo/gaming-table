@@ -1,6 +1,7 @@
 package guest
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -77,6 +78,11 @@ func (h *Handler) CurrentGuest(r *http.Request, campaignID string) (Guest, error
 	}
 	_, g, err := h.store.GuestSession(r.Context(), campaignID, credential)
 	return g, err
+}
+
+// GuestExists reports whether guestID is (still) a guest of campaignID.
+func (h *Handler) GuestExists(ctx context.Context, campaignID, guestID string) (bool, error) {
+	return h.store.Exists(ctx, campaignID, guestID)
 }
 
 // Register adds the routes to mux.

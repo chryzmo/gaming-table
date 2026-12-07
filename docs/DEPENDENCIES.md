@@ -22,6 +22,7 @@ removing a direct dependency. Lockfiles (`go.sum`,
 | `react`, `react-dom` (+ `scheduler`) | MIT | UI; bundled into `web/dist` |
 | `react-router` (+ `cookie`, `set-cookie-parser`) | MIT | Client-side routing; bundled into `web/dist` |
 | `gcr.io/distroless/static-debian13` | Apache-2.0 plus Debian package licenses | Runtime base image |
+| `livekit/livekit-server` v1.13.11 (separate container) | Apache-2.0 | WebRTC media server (SFU) and TURN |
 
 ## Development and build only (not shipped)
 

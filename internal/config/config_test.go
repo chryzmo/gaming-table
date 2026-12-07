@@ -2,6 +2,7 @@ package config
 
 import (
 	"log/slog"
+	"strings"
 	"testing"
 )
 
@@ -49,6 +50,57 @@ func TestLoadRejectsInvalidValues(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			if _, err := Load(env(vars)); err == nil {
 				t.Fatal("expected error")
+			}
+		})
+	}
+}
+
+func TestLoadLiveKit(t *testing.T) {
+	secret := strings.Repeat("not-a-real-secret-", 2)
+	cfg, err := Load(env(map[string]string{
+		"GT_LIVEKIT_URL":        "wss://livekit.example.com/",
+		"GT_LIVEKIT_API_KEY":    "key",
+		"GT_LIVEKIT_API_SECRET": secret,
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := LiveKit{URL: "wss://livekit.example.com", APIURL: "https://livekit.example.com", APIKey: "key", APISecret: secret}
+	if cfg.LiveKit != want || !cfg.LiveKit.Enabled() {
+		t.Fatalf("got %+v", cfg.LiveKit)
+	}
+	cfg, err = Load(env(map[string]string{
+		"GT_LIVEKIT_URL": "ws://localhost:7880", "GT_LIVEKIT_API_URL": "http://livekit:7880",
+		"GT_LIVEKIT_API_KEY": "key", "GT_LIVEKIT_API_SECRET": secret,
+	}))
+	if err != nil || cfg.LiveKit.APIURL != "http://livekit:7880" {
+		t.Fatalf("api url override: %+v %v", cfg.LiveKit, err)
+	}
+	if v := cfg.LiveKit.LogValue().String(); strings.Contains(v, secret) {
+		t.Fatalf("secret in log value: %s", v)
+	}
+	if cfg, _ := Load(env(nil)); cfg.LiveKit.Enabled() {
+		t.Fatal("media enabled without configuration")
+	}
+}
+
+func TestLoadLiveKitRejectsPartialOrInvalid(t *testing.T) {
+	secret := strings.Repeat("not-a-real-secret-", 2)
+	for name, vars := range map[string]map[string]string{
+		"url only":     {"GT_LIVEKIT_URL": "wss://lk.example.com"},
+		"secret only":  {"GT_LIVEKIT_API_SECRET": secret},
+		"short secret": {"GT_LIVEKIT_URL": "wss://lk.example.com", "GT_LIVEKIT_API_KEY": "k", "GT_LIVEKIT_API_SECRET": "short"},
+		"https url":    {"GT_LIVEKIT_URL": "https://lk.example.com", "GT_LIVEKIT_API_KEY": "k", "GT_LIVEKIT_API_SECRET": secret},
+		"with path":    {"GT_LIVEKIT_URL": "wss://lk.example.com/rtc", "GT_LIVEKIT_API_KEY": "k", "GT_LIVEKIT_API_SECRET": secret},
+		"bad api url":  {"GT_LIVEKIT_URL": "wss://lk.example.com", "GT_LIVEKIT_API_URL": "ftp://x", "GT_LIVEKIT_API_KEY": "k", "GT_LIVEKIT_API_SECRET": secret},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := Load(env(vars))
+			if err == nil {
+				t.Fatal("expected error")
+			}
+			if strings.Contains(err.Error(), secret) {
+				t.Fatal("error message contains the secret")
 			}
 		})
 	}

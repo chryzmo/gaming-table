@@ -33,6 +33,9 @@ type Options struct {
 	// APIs are registered in order. Their patterns must be more specific than
 	// the /api/ catch-all.
 	APIs []API
+	// MediaURL is the LiveKit WebSocket URL browsers connect to, allowed by
+	// the Content-Security-Policy. Empty when media is disabled.
+	MediaURL string
 }
 
 // New returns the root HTTP handler.
@@ -68,7 +71,7 @@ func New(opts Options) (http.Handler, error) {
 		httpapi.WriteError(w, http.StatusForbidden, "cross_origin", "cross-origin request rejected")
 	}))
 
-	return recoverPanics(opts.Logger, accessLog(opts.Logger, securityHeaders(csrf.Handler(mux)))), nil
+	return recoverPanics(opts.Logger, accessLog(opts.Logger, securityHeaders(contentSecurityPolicy(opts.MediaURL), csrf.Handler(mux)))), nil
 }
 
 // HealthResponse is the body of GET /api/health.

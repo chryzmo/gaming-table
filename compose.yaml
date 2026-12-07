@@ -1,6 +1,7 @@
-# Local development / evaluation stack. This is not yet the production
-# deployment: HTTPS (Caddy), LiveKit media and TURN are added in later
-# milestones (M2, M7). See docs/DEVELOPMENT.md.
+# Local development / evaluation stack: the app and LiveKit (voice/video).
+# Run `make env` first to generate LiveKit credentials into .env. This is not
+# the remote deployment: HTTPS and TURN are configured separately (see
+# docs/DEVELOPMENT.md). Production hardening follows in M7.
 name: gaming-table
 
 services:
@@ -19,8 +20,46 @@ services:
       # This local stack serves plain HTTP on loopback. Any deployment served
       # over HTTPS must set GT_COOKIE_SECURE=true.
       GT_COOKIE_SECURE: ${GT_COOKIE_SECURE:-false}
+      GT_LIVEKIT_URL: ${GT_LIVEKIT_URL:-ws://localhost:7880}
+      GT_LIVEKIT_API_URL: http://livekit:7880
+      GT_LIVEKIT_API_KEY: ${GT_LIVEKIT_API_KEY:?run make env to generate LiveKit credentials}
+      GT_LIVEKIT_API_SECRET: ${GT_LIVEKIT_API_SECRET:?run make env to generate LiveKit credentials}
     volumes:
       - app-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+  livekit:
+    image: livekit/livekit-server:v1.13.11
+    restart: unless-stopped
+    user: "65532:65532"
+    ports:
+      # Signalling (WebSocket), WebRTC over TCP, and a small UDP range for
+      # media (enough for one table).
+      - "${GT_HOST_BIND:-127.0.0.1}:7880:7880"
+      - "${GT_HOST_BIND:-127.0.0.1}:7881:7881"
+      - "${GT_HOST_BIND:-127.0.0.1}:50000-50100:50000-50100/udp"
+    environment:
+      LIVEKIT_KEYS: "${GT_LIVEKIT_API_KEY:?run make env}: ${GT_LIVEKIT_API_SECRET:?run make env}"
+      LIVEKIT_CONFIG: |
+        port: 7880
+        rtc:
+          tcp_port: 7881
+          port_range_start: 50000
+          port_range_end: 50100
+          use_external_ip: false
+          node_ip: ${GT_LIVEKIT_NODE_IP:-127.0.0.1}
+        webhook:
+          api_key: ${GT_LIVEKIT_API_KEY}
+          urls:
+            - http://app:8080/api/livekit/webhook
+        logging:
+          level: info
     read_only: true
     tmpfs:
       - /tmp

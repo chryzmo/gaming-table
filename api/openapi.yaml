@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Gaming Table HTTP API
-  version: 0.4.0
+  version: 0.5.0
   description: |
     REST API served by the Go server under /api. Keep this document in sync
     with the handlers as endpoints are added. Real-time session traffic uses
@@ -363,6 +363,69 @@ paths:
           $ref: '#/components/responses/NotFound'
         '426':
           description: Not a WebSocket upgrade request.
+  /api/campaigns/{id}/media-token:
+    parameters:
+      - $ref: '#/components/parameters/CampaignID'
+    post:
+      operationId: createMediaToken
+      summary: Get a LiveKit token for the campaign's live session
+      description: |
+        Only for admitted participants, i.e. the owning DM or a guest of the
+        campaign while the session is live. The token admits the caller to this
+        session's room for 60 seconds, publishing camera and microphone only.
+        30 tokens per identity per minute.
+      security:
+        - dmSession: []
+        - guestSession: []
+      responses:
+        '200':
+          description: Token issued.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MediaToken'
+        '403':
+          $ref: '#/components/responses/CrossOrigin'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The session is not live (`not_admitted`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          description: LiveKit is not configured (`media_unavailable`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/livekit/webhook:
+    post:
+      operationId: liveKitWebhook
+      summary: LiveKit webhook receiver (server to server)
+      description: |
+        Called by LiveKit, authenticated by a JWT signed with the API secret
+        that carries the body's SHA-256. Joins by participants who are no
+        longer authorized are removed; rooms of no live session are deleted.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/webhook+json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: Accepted.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: Media is not configured.
+        '413':
+          $ref: '#/components/responses/TooLarge'
   /api/join/lookup:
     post:
       operationId: lookupInvitation
@@ -658,6 +721,22 @@ components:
           oneOf:
             - $ref: '#/components/schemas/Guest'
             - type: 'null'
+    MediaToken:
+      type: object
+      required: [url, room, token, identity]
+      additionalProperties: false
+      properties:
+        url:
+          type: string
+          description: LiveKit WebSocket URL to connect to.
+        room:
+          type: string
+        token:
+          type: string
+          description: LiveKit access token (JWT), valid for 60 seconds.
+        identity:
+          type: string
+          description: '`dm:<id>` or `guest:<id>`.'
     Error:
       description: Error envelope returned on failure by every API endpoint, and with 404 for unknown paths under /api.
       type: object
@@ -673,7 +752,8 @@ components:
                 Stable machine-readable code: invalid_json, unsupported_media_type,
                 too_large, cross_origin, unauthorized, invalid_credentials,
                 rate_limited, not_found, invalid_name, limit_reached,
-                invalid_invitation, campaign_full, internal.
+                invalid_invitation, campaign_full, not_admitted,
+                media_unavailable, internal.
             message:
               type: string
               description: Human-readable message; never contains internal details.

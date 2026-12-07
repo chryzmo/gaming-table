@@ -39,26 +39,39 @@ make dev-web      # Vite on http://localhost:5173, proxies /api to :8080
 Open http://localhost:5173. Restart `make dev-server` after Go changes.
 You need a DM account to sign in; see below.
 
+For voice and video, also run `make dev-livekit` (LiveKit in Docker, using the
+credentials `make env` writes to `.env`). `make dev-server` enables media
+whenever `.env` holds LiveKit credentials. LiveKit's webhooks target the Compose
+app container, so in this mode they fail harmlessly; they are a second line of
+defence, not needed for calls.
+
 **Option B: production-like single process.**
 
 ```sh
 make run          # builds web + server, serves both on http://localhost:8080
 ```
 
+This runs without LiveKit, so voice and video are disabled.
+
 **Option C: Docker Compose.**
 
 ```sh
-cp .env.example .env   # optional; defaults work without it
-make up                # build image, start, wait until healthy
+make up                # creates .env with LiveKit credentials (make env), builds, starts
 make logs
 make down              # stops; the data volume is kept
 ```
 
-The app is published on `127.0.0.1:8080` only. The Compose stack is for local
-development and evaluation, not production. Production deployment (HTTPS via
-Caddy, LiveKit media and TURN, backups) is specified for later milestones.
-Browsers allow camera and microphone only in a secure context: `localhost`
-qualifies, but any other host will require HTTPS.
+The stack runs the app and LiveKit. Everything is published on loopback only:
+the app on `127.0.0.1:8080`, and LiveKit on 7880 (signalling), 7881/TCP and
+50000-50100/UDP (media). `make env` creates `.env` from `.env.example` if it is
+missing and generates the LiveKit API key and secret. It never prints the
+secret and never overwrites existing values. The stack is for local development
+and evaluation, not production. Browsers allow camera and microphone only in a
+secure context: `localhost` qualifies, any other host needs HTTPS.
+
+On WSL2 with a Windows browser, Windows forwards `localhost` TCP but not UDP to
+WSL, so media uses the TCP fallback on 7881. That's fine for testing.
+A browser inside WSL, or Docker Desktop, uses UDP.
 
 To delete local Compose data: `docker compose down --volumes` (**irreversible**).
 
@@ -112,8 +125,13 @@ Set through environment variables (see `.env.example`):
 | `GT_COOKIE_SECURE` | `true` | Send cookies only over HTTPS. Set `false` only for plain-HTTP local use (`make dev-server`, `make run` and the local Compose stack do this). |
 | `GT_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
 | `GT_LOG_FORMAT` | `json` | `json` or `text` |
+| `GT_LIVEKIT_URL` | *(empty: media off)* | LiveKit WebSocket URL for browsers, e.g. `wss://livekit.example.com` |
+| `GT_LIVEKIT_API_URL` | from `GT_LIVEKIT_URL` | LiveKit HTTP URL as reachable from the server, e.g. `http://livekit:7880` |
+| `GT_LIVEKIT_API_KEY` | *(empty)* | LiveKit API key (`make env` generates one) |
+| `GT_LIVEKIT_API_SECRET` | *(empty)* | LiveKit API secret, at least 32 characters (secret; never logged) |
 
-Invalid values stop the server at startup with a clear message.
+Invalid values stop the server at startup with a clear message. The LiveKit
+variables are all-or-nothing: none disables voice and video, and a partial set is an error.
 
 ## Git hooks
 

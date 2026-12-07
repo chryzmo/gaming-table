@@ -46,7 +46,8 @@ return 404. Hashed `assets/*` are cached immutably and everything else is `no-ca
 **D7. Security headers from day one.** A same-origin CSP (no inline script or style),
 `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` (protects future
 invitation URLs), COOP `same-origin` and a Permissions-Policy that allows only
-camera and microphone for this origin. M2 must add the LiveKit origin to `connect-src`.
+camera and microphone for this origin. Since M2, `connect-src` also allows the
+configured LiveKit origin (D31).
 HSTS is left to the HTTPS reverse proxy (M7).
 
 **D8. Access logs omit query strings** so invitation secrets can never reach logs.
@@ -228,6 +229,80 @@ route level.
   Read contexts are never cancelled, because cancelling one makes the library drop
   the connection without a close frame; connections end through an explicit close
   handshake.
+
+## M2: Voice/video and conversation mode
+
+Decisions by the maintainer (2026-12-07):
+
+**D28. Remote test install in M2.** An optional HTTPS Compose profile (Caddy
+with automatic Let's Encrypt certificates) is added in M2. Real calls across
+networks need HTTPS, and connectivity problems should surface early.
+Production hardening (pinned digests, backups, the full guide) stays in M7.
+
+**D29. TURN for M2: UDP TURN plus WebRTC over TCP 7881.** This resolves D17's open
+question for now. TURN over TLS on 443, for very restrictive networks, needs a
+layer-4 proxy (a custom Caddy build) or a separate hostname and certificate. It
+is deferred to M7 and decided with real-network results.
+
+**D30. LiveKit integration with the standard library only.**
+- **Approach:** LiveKit's Go SDK would pull in a large WebRTC dependency tree.
+  The server needs only three things: signing HS256 tokens, three Twirp JSON
+  calls (DeleteRoom, RemoveParticipant, ListRooms), and verifying webhooks.
+  `internal/media` does this in about 300 lines.
+- **Tested against LiveKit v1.13.11:**
+  - our participant tokens pass `/rtc/validate`, and tokens signed with the wrong
+    secret fail;
+  - our admin calls succeed;
+  - LiveKit's webhooks verify.
+- **Frontend:** uses `livekit-client` (Apache-2.0) only, without LiveKit's UI kit.
+
+Implementation decisions:
+
+**D31. Media authorization.**
+- **No media before admission:** `POST /api/campaigns/{id}/media-token` issues
+  tokens only while the session is live, and only to the owning DM or a guest of
+  the campaign.
+- **Per-session rooms:** each session gets a new room (`gt-<campaign>-<random>`),
+  so tokens from earlier sessions are useless.
+- **Token scope:**
+  - valid for 60 seconds;
+  - one room only;
+  - publishing camera and microphone only, so no screen sharing (excluded);
+  - no data channel (no chat);
+  - participants can't change their own metadata.
+- **Identities:** `dm:<id>` and `guest:<id>`, so a second tab replaces the
+  first media connection. The DM appears as "Game master" (DM usernames are
+  login names and are not shown to guests).
+- **Enforcement in LiveKit:**
+  - Ending a session, deleting a campaign or shutting down deletes the room.
+  - Removing a guest removes them from it.
+  - These calls run outside the hub lock and are logged on failure.
+- **Webhooks as a second check:** LiveKit refreshes tokens for connected
+  participants, so a removed guest could reconnect with a refreshed token.
+  Every `participant_joined` webhook is therefore checked against current
+  authorization, and unauthorized participants are removed. Rooms that belong
+  to no live session are deleted.
+- **Startup:** stale `gt-` rooms are deleted at startup (with retries while
+  LiveKit starts), because a restart must end live sessions.
+- **Content-Security-Policy:** `connect-src` allows the configured LiveKit
+  origin (ws(s) and http(s)); `media-src` allows `blob:`.
+- **Remaining window:** a DM disabled from the CLI keeps an existing media
+  connection until the session ends.
+
+**D32. LiveKit in Compose.**
+- **Image:** `livekit/livekit-server:v1.13.11`.
+- **Hardening:** runs as UID 65532 with a read-only filesystem, all capabilities
+  dropped and `no-new-privileges`.
+- **Configuration:** passed in `LIVEKIT_CONFIG`; keys in `LIVEKIT_KEYS`.
+- **Credentials:** `make env` (`scripts/generate-env.sh`) generates the API key
+  and a 256-bit secret into `.env` (mode 600) and never prints the secret.
+  Compose refuses to start without them.
+- **Media ports:** UDP 50000-50100 instead of LiveKit's default 10,000. That's
+  ample for one table, and Docker publishes it quickly.
+- **Webhooks** go to `http://app:8080/api/livekit/webhook` on the Compose network.
+- **Media is optional:** without `GT_LIVEKIT_*` the app runs with media disabled
+  (the token endpoint returns 503 `media_unavailable`). A partial configuration
+  refuses to start.
 
 ## Open questions for the maintainer
 

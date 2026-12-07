@@ -3,22 +3,30 @@ package server
 import (
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/chryzmo/gaming-table/internal/httpapi"
 )
 
-// contentSecurityPolicy allows only same-origin resources. Media (LiveKit)
-// origins will be added to connect-src when M2 introduces them.
-const contentSecurityPolicy = "default-src 'self'; " +
-	"script-src 'self'; style-src 'self'; img-src 'self' data: blob:; " +
-	"connect-src 'self'; font-src 'self'; object-src 'none'; " +
-	"base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+// contentSecurityPolicy allows only same-origin resources, plus the LiveKit
+// signalling origin (both ws(s) and http(s), which livekit-client uses for
+// connection diagnostics) when media is configured.
+func contentSecurityPolicy(mediaURL string) string {
+	connect := "'self'"
+	if mediaURL != "" {
+		connect += " " + mediaURL + " " + "http" + strings.TrimPrefix(mediaURL, "ws")
+	}
+	return "default-src 'self'; " +
+		"script-src 'self'; style-src 'self'; img-src 'self' data: blob:; " +
+		"media-src 'self' blob:; connect-src " + connect + "; font-src 'self'; object-src 'none'; " +
+		"base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+}
 
-func securityHeaders(next http.Handler) http.Handler {
+func securityHeaders(csp string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
-		h.Set("Content-Security-Policy", contentSecurityPolicy)
+		h.Set("Content-Security-Policy", csp)
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Referrer-Policy", "no-referrer")
