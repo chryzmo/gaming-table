@@ -7,8 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 )
 
 // MaxBodyBytes bounds JSON request bodies.
@@ -48,6 +51,12 @@ func NotFound(w http.ResponseWriter) {
 // Unauthorized reports a missing or invalid credential.
 func Unauthorized(w http.ResponseWriter) {
 	WriteError(w, http.StatusUnauthorized, "unauthorized", "sign in required")
+}
+
+// TooManyRequests reports throttling with a Retry-After header.
+func TooManyRequests(w http.ResponseWriter, retryAfter time.Duration, message string) {
+	w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(retryAfter.Seconds()))))
+	WriteError(w, http.StatusTooManyRequests, "rate_limited", message)
 }
 
 // Internal reports an unexpected server error without detail.

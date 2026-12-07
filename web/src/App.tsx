@@ -3,7 +3,9 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-route
 import { CampaignPage } from './CampaignPage.tsx';
 import { CampaignsPage } from './CampaignsPage.tsx';
 import { DMLayout } from './DMLayout.tsx';
+import { JoinPage } from './JoinPage.tsx';
 import { LoginPage } from './LoginPage.tsx';
+import { PlayPage } from './PlayPage.tsx';
 import { SessionProvider, useSession } from './session.tsx';
 
 /** Renders children only for a signed-in DM; otherwise redirects to sign-in. */
@@ -36,6 +38,8 @@ export function AppRoutes() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/join" element={<JoinPage />} />
+      <Route path="/play/:campaignId" element={<PlayPage />} />
       <Route
         element={
           <RequireDM>

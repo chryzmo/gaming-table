@@ -169,6 +169,32 @@ campaign owns; the UI requires an explicit confirmation dialog. Ownership is
 checked in every SQL statement (`WHERE id = ? AND dm_id = ?`), not only at the
 route level.
 
+**D26. Invitations and guest identity.**
+- **One shared link per campaign.** `/join#<secret>`, where the secret is 256 bits
+  and only its SHA-256 hash is stored, so the DM sees a link exactly once and
+  replaces it if lost. The secret stays in the URL fragment, which browsers never
+  send to the server; the join page strips it from the address bar immediately
+  and sends it only in POST bodies, so it can't reach access logs or Referer
+  headers. Creating a new link revokes the previous one.
+- **Revocation** blocks new joins only (D20). A revoked link answers exactly like
+  an unknown one and doesn't reveal the campaign name, except to a browser that
+  already holds an identity in that campaign.
+- **Guest identity** is campaign-scoped: a 256-bit credential in an HttpOnly,
+  SameSite=Strict cookie named per campaign (`__Host-gt_g_<campaignId>`), stored
+  hashed. The cookie lives 400 days (the browser maximum) and is renewed on each
+  visit, so returning players are recognized without accounts. Lookups always
+  match both campaign and credential hash, so a credential can't be replayed
+  against another campaign. Rejoining from a recognized browser keeps the
+  identity and may change the display name.
+- **Removal** deletes the guest row, which revokes the credential at once. A
+  removed player can rejoin only through a currently active link, as a new identity.
+- **Limits:** display names are 1-32 characters with no control characters; at
+  most 50 guests per campaign. Per client address: 30 invalid link attempts per
+  15 minutes (throttling guessing; after that even valid links are refused for
+  that address), and 20 new identities per hour. The in-memory counters moved to
+  a shared `internal/ratelimit` package. `last_seen_at` is written at most hourly.
+- **Deleting a campaign** cascades to its invitations and guests.
+
 ## Open questions for the maintainer
 
 - Final product name (see D1); due before the first public release (M7).

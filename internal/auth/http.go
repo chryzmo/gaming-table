@@ -4,13 +4,12 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"math"
 	"net"
 	"net/http"
-	"strconv"
 	"time"
 
 	"github.com/chryzmo/gaming-table/internal/httpapi"
+	"github.com/chryzmo/gaming-table/internal/ratelimit"
 )
 
 // Sign-in throttling: failures per username and per client address within
@@ -28,8 +27,8 @@ type Handler struct {
 	logger       *slog.Logger
 	cookieName   string
 	cookieSecure bool
-	byUser       *failureLimiter
-	byClient     *failureLimiter
+	byUser       *ratelimit.Counter
+	byClient     *ratelimit.Counter
 }
 
 // NewHandler returns the authentication API. When secureCookies is true the
@@ -45,8 +44,8 @@ func NewHandler(store *Store, logger *slog.Logger, secureCookies bool) *Handler 
 		logger:       logger,
 		cookieName:   name,
 		cookieSecure: secureCookies,
-		byUser:       newFailureLimiter(maxFailuresPerUser, loginWindow, store.now),
-		byClient:     newFailureLimiter(maxFailuresPerClient, loginWindow, store.now),
+		byUser:       ratelimit.New(maxFailuresPerUser, loginWindow, store.now),
+		byClient:     ratelimit.New(maxFailuresPerClient, loginWindow, store.now),
 	}
 }
 
@@ -100,24 +99,23 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 	if u, err := NormalizeUsername(req.Username); err == nil {
 		userKey = "u:" + u
 	}
-	clientKey := "c:" + clientAddr(r)
+	clientKey := "c:" + ClientAddr(r)
 	for _, l := range []struct {
-		lim *failureLimiter
+		lim *ratelimit.Counter
 		key string
 	}{{h.byUser, userKey}, {h.byClient, clientKey}} {
-		if blocked, wait := l.lim.blocked(l.key); blocked {
-			w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
-			httpapi.WriteError(w, http.StatusTooManyRequests, "rate_limited", "too many failed sign-in attempts; try again later")
+		if blocked, wait := l.lim.Blocked(l.key); blocked {
+			httpapi.TooManyRequests(w, wait, "too many failed sign-in attempts; try again later")
 			return
 		}
 	}
 
 	account, err := h.store.Authenticate(r.Context(), req.Username, req.Password)
 	if errors.Is(err, ErrInvalidCredentials) {
-		h.byUser.fail(userKey)
-		h.byClient.fail(clientKey)
+		h.byUser.Add(userKey)
+		h.byClient.Add(clientKey)
 		// The username is not logged: users sometimes type a password into it.
-		h.logger.WarnContext(r.Context(), "dm sign-in failed", "client", clientAddr(r))
+		h.logger.WarnContext(r.Context(), "dm sign-in failed", "client", ClientAddr(r))
 		httpapi.WriteError(w, http.StatusUnauthorized, "invalid_credentials", "invalid username or password")
 		return
 	}
@@ -132,7 +130,7 @@ func (h *Handler) login(w http.ResponseWriter, r *http.Request) {
 		httpapi.Internal(w)
 		return
 	}
-	h.byUser.reset(userKey)
+	h.byUser.Reset(userKey)
 	http.SetCookie(w, h.cookie(secret, expires))
 	h.logger.InfoContext(r.Context(), "dm signed in", "dm_id", account.ID)
 	httpapi.WriteJSON(w, http.StatusOK, account)
@@ -196,9 +194,10 @@ func (h *Handler) RequireDM(next http.Handler) http.Handler {
 	})
 }
 
-// clientAddr is the TCP peer address. Forwarded headers are not trusted;
-// trusted-proxy support arrives with the production reverse proxy (M7).
-func clientAddr(r *http.Request) string {
+// ClientAddr is the TCP peer address used for throttling. Forwarded headers
+// are not trusted; trusted-proxy support arrives with the production reverse
+// proxy (M7).
+func ClientAddr(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		return r.RemoteAddr

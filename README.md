@@ -3,7 +3,7 @@
 A lightweight, video-first, self-hostable virtual tabletop for casual tabletop RPG groups. Bring your own rules, maps and imagination. The game master prepares scenes; friends join through a browser invitation without accounts.
 
 ## Project status
-Early development. Milestone M0 (project foundation) is in place: a Go server with SQLite, a React/TypeScript frontend, a Docker Compose development stack, tests and CI. No end-user features exist yet, and it is **not ready for real use or public deployment**. Planned deployment: Docker Compose on AMD64 and ARM64, using Go, React/TypeScript, SQLite and LiveKit. No mandatory paid services.
+Early development. Milestone M0 (project foundation) is complete and M1 is in progress: DM accounts managed from the CLI, DM sign-in, campaigns, and shared invitation links that let players join without accounts. Live sessions, video and the tabletop come in later milestones. It is **not ready for real use or public deployment**. Planned deployment: Docker Compose on AMD64 and ARM64, using Go, React/TypeScript, SQLite and LiveKit. No mandatory paid services.
 
 ## Planned features
 Voice/video, private campaigns, reusable maps and tokens, static image presentation, rectangular visibility window and generic dice. No character sheets or rules automation.
