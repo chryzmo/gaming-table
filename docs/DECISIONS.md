@@ -299,6 +299,13 @@ Implementation decisions:
   Compose refuses to start without them.
 - **Media ports:** UDP 50000-50100 instead of LiveKit's default 10,000. That's
   ample for one table, and Docker publishes it quickly.
+- **Advertised address (revised in slice 3):** browsers don't send WebRTC media
+  to loopback addresses, so advertising 127.0.0.1 made calls fail even on the
+  same machine. LiveKit now advertises `GT_LIVEKIT_NODE_IP`, and the media
+  ports (7881/TCP and the UDP range) are published on that address. `make up`
+  and `make dev-livekit` detect the machine's own address when it's unset
+  (`scripts/node-ip.sh`). Signalling (7880) and the app stay on loopback. Media
+  is authenticated per session (ICE credentials and DTLS).
 - **Webhooks** go to `http://app:8080/api/livekit/webhook` on the Compose network.
 - **Media is optional:** without `GT_LIVEKIT_*` the app runs with media disabled
   (the token endpoint returns 503 `media_unavailable`). A partial configuration
@@ -321,6 +328,48 @@ Implementation decisions:
   guest can still join and listen.
 - **Releasing devices:** the preview stops when the check is closed or the
   session starts.
+
+**D34. Conversation mode and the call client.**
+- **Client:** `livekit-client` 2.26.2 (Apache-2.0; dependencies MIT, BSD-3-Clause
+  and 0BSD), without LiveKit's component kit.
+- **When:** an admitted participant joins the call while the session is live and
+  leaves when it ends or they're removed. Tokens are fetched for each
+  connection, because they're valid for only a minute.
+- **Joining:** the camera, microphone and on/off choices come from the pre-join
+  check (D33). A saved device that's gone falls back to the default. A blocked
+  or missing device is explained, and the participant stays in the call to
+  listen.
+- **Layout:** a grid of 16:9 tiles that grows to 1, 2, 3 or 4 columns for 1, 2-4,
+  5-9 or more people (at most 2 on narrow screens). The game master comes
+  first, then everyone in joining order. Each tile shows the name, a
+  microphone-off badge and a speaking outline (also announced as text to
+  screen readers). Without a camera, initials are shown. The self-view is
+  mirrored, and your own microphone is never played back.
+- **Controls:** mute/unmute and camera on/off buttons. In-call device switching
+  is not included yet.
+- **Reconnection:** LiveKit resumes brief interruptions itself. After a full
+  disconnection the client fetches a new token and rejoins with backoff (0.5 to
+  10 s), then republishes the camera and microphone. A refused token (not
+  admitted) keeps retrying quietly until the live session ends admission.
+- **Sound blocked by the browser:** a "Turn on sound" button appears.
+- **Isolation:** media failures stay inside the call component; the session,
+  and later the tabletop, keep working.
+
+**D35. No third-party STUN servers.** By default LiveKit sends every browser to
+Google's and Twilio's public STUN servers, which reveals each participant's IP
+address to third parties. That contradicts "no required SaaS or telemetry". The
+LiveKit configuration therefore always sets `rtc.stun_servers` to our own host
+(port 3478, served by LiveKit's TURN in the remote install; locally nothing
+needs STUN). An end-to-end test checks that browsers receive only the media
+server's own address.
+
+**D36. Voice/video end-to-end tests.** `make e2e` (`scripts/e2e.sh`) starts a
+throwaway LiveKit with one-off credentials, which are never written to disk,
+and removes it afterwards. It uses host networking on loopback ports that don't
+clash with the development stack, so LiveKit's webhooks reach the test server.
+Without Docker the voice/video tests are skipped locally; CI requires them.
+Chromium's fake camera supplies video, and its fake microphone loops a
+generated steady tone (the default beeps are too short for speaker detection).
 
 ## Open questions for the maintainer
 

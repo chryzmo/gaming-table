@@ -20,9 +20,9 @@ All criteria below are mandatory and initially unverified. Record evidence (comm
 
 - [ ] A new administrator can deploy the application using the documented Docker Compose instructions. (Manual clean-host install.)
 - [x] A DM can create and manage multiple private campaigns. (E2E and isolation tests.) *Evidence: M1 below.*
-- [ ] Four guests can join using a shared invitation without creating accounts. (Multi-browser E2E.) *Partial (M1): joining, waiting room and admission demonstrated with four guest browsers; joining the voice/video call arrives in M2.*
+- [ ] Four guests can join using a shared invitation without creating accounts. (Multi-browser E2E.) *Partial (M1): joining, waiting room and admission demonstrated with four guest browsers. M2 slice 3: admitted guests join the voice/video call (multi-browser E2E with a real LiveKit, two guests).*
 - [ ] Five participants can maintain a four-hour voice and video session. (Real media soak test, record interruptions and recovery.)
-- [ ] Participants can independently control microphones, cameras and local display modes. (Real media and E2E.)
+- [ ] Participants can independently control microphones, cameras and local display modes. (Real media and E2E.) *Partial (M2 slice 3): microphone and camera controls in multi-browser E2E with a real LiveKit; real-network test and display modes (M3) pending.*
 - [ ] The DM can upload maps, images and custom tokens. (E2E plus malformed upload tests.)
 - [ ] The DM can prepare and save multiple scenes before a session. (E2E.)
 - [ ] Players can move visible tokens and see synchronized final positions. (Multi-client E2E.)
@@ -31,7 +31,7 @@ All criteria below are mandatory and initially unverified. Record evidence (comm
 - [ ] Participants can roll generic dice expressions and see authorized results. (Unit and multi-client integration.)
 - [ ] Campaign state survives application restarts. (Integration and restore drill.)
 - [ ] Disconnected participants can reconnect and recover current state. (Network interruption tests.)
-- [ ] Guests cannot access other campaigns or unpublished assets. (Negative HTTP, WebSocket and media authorization tests.) *Partial (M1): HTTP and WebSocket campaign isolation tested; media (M2) and assets (M3) pending.*
+- [ ] Guests cannot access other campaigns or unpublished assets. (Negative HTTP, WebSocket and media authorization tests.) *Partial: HTTP and WebSocket campaign isolation tested (M1); media tokens and LiveKit-side enforcement tested (M2 slice 1); assets (M3) pending.*
 - [ ] No mandatory paid services, telemetry or external accounts are required. (Configuration/dependency audit and self-hosted deployment.)
 - [ ] Bundled artwork has documented redistribution and commercial-use rights. (Asset manifest audit.)
 

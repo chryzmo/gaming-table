@@ -79,7 +79,7 @@ export class DeviceAccessError extends Error {
   }
 }
 
-function classify(err: unknown): PreviewError {
+export function classifyDeviceError(err: unknown): PreviewError {
   const name = err instanceof DOMException || err instanceof Error ? err.name : '';
   if (name === 'NotAllowedError' || name === 'SecurityError') return 'denied';
   if (name === 'NotFoundError' || name === 'OverconstrainedError') return 'not-found';
@@ -113,12 +113,12 @@ export async function openPreview(
   try {
     return await navigator.mediaDevices.getUserMedia(build(true));
   } catch (err) {
-    const reason = classify(err);
+    const reason = classifyDeviceError(err);
     if (reason === 'not-found' && (prefs.cameraId || prefs.microphoneId)) {
       try {
         return await navigator.mediaDevices.getUserMedia(build(false));
       } catch (retry) {
-        throw new DeviceAccessError(classify(retry));
+        throw new DeviceAccessError(classifyDeviceError(retry));
       }
     }
     throw new DeviceAccessError(reason);

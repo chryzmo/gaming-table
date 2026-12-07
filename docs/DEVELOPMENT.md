@@ -61,17 +61,22 @@ make logs
 make down              # stops; the data volume is kept
 ```
 
-The stack runs the app and LiveKit. Everything is published on loopback only:
-the app on `127.0.0.1:8080`, and LiveKit on 7880 (signalling), 7881/TCP and
-50000-50100/UDP (media). `make env` creates `.env` from `.env.example` if it is
-missing and generates the LiveKit API key and secret. It never prints the
-secret and never overwrites existing values. The stack is for local development
-and evaluation, not production. Browsers allow camera and microphone only in a
-secure context: `localhost` qualifies, any other host needs HTTPS.
+The stack runs the app and LiveKit. The app (`127.0.0.1:8080`) and LiveKit's
+signalling (7880) are published on loopback only. The media ports (7881/TCP and
+50000-50100/UDP) are published on this machine's network address, which LiveKit
+also advertises to browsers: browsers don't send media to loopback addresses.
+`make up` detects the address (`scripts/node-ip.sh`); set `GT_LIVEKIT_NODE_IP`
+in `.env` to choose it yourself. If your address changes (another network),
+run `make up` again.
 
-On WSL2 with a Windows browser, Windows forwards `localhost` TCP but not UDP to
-WSL, so media uses the TCP fallback on 7881. That's fine for testing.
-A browser inside WSL, or Docker Desktop, uses UDP.
+`make env` creates `.env` from `.env.example` if it is missing and generates
+the LiveKit API key and secret. It never prints the secret and never overwrites
+existing values. The stack is for local development and evaluation, not
+production. Browsers allow camera and microphone only in a secure context:
+`localhost` qualifies, any other host needs HTTPS.
+
+On WSL2 with a Windows browser, the detected address is the WSL VM's, which
+Windows can reach directly.
 
 To delete local Compose data: `docker compose down --volumes` (**irreversible**).
 
@@ -185,7 +190,7 @@ pull request.
 | `make lint` | gofmt check, `go mod tidy` check, `go vet`, golangci-lint, Prettier check, ESLint, `tsc` |
 | `make test` | `go test -race ./...`, Vitest |
 | `make build` | Vite production build, static Go binary in `bin/` |
-| `make e2e` | Playwright against the real Go server serving `web/dist` |
+| `make e2e` | Playwright against the real Go server serving `web/dist`, with a throwaway LiveKit (Docker) for the voice/video tests |
 | `make test-hooks` | Regression tests for the Git hooks |
 | `make docker-build` | Container image for the local platform |
 | `make fmt` | Applies Go and frontend formatting |
@@ -199,8 +204,21 @@ every pull request. It also builds the image for
 
 Playwright starts Chromium with `--use-fake-ui-for-media-stream` and
 `--use-fake-device-for-media-stream`. Permission prompts are granted
-automatically, the camera shows a test pattern and the microphone beeps. Every
-browser context in a test gets these devices.
+automatically and the camera shows a test pattern. The microphone loops a
+steady tone that `playwright.config.ts` generates at startup, so the media
+server's speaker detection hears it. Every browser context in a test gets these
+devices.
+
+### Voice/video end-to-end tests
+
+`make e2e` runs `scripts/e2e.sh`. It starts a throwaway LiveKit container with
+one-off credentials (never written to disk), on loopback ports 7890-7891 and
+UDP 51000-51049 with host networking, runs Playwright, then removes the
+container. Pass Playwright arguments through, for example
+`scripts/e2e.sh e2e/call.spec.ts`. When tests fail it prints LiveKit's log; set
+`GT_E2E_LIVEKIT_LOG_LEVEL=debug` for more detail. Host networking needs a Linux
+Docker engine (Linux, WSL or CI). Without Docker, or with `GT_E2E_MEDIA=0`, the
+voice/video tests are skipped; in CI they are required.
 
 ### End-to-end tests against a Compose stack
 
@@ -209,18 +227,20 @@ is already running, instead of a server it starts itself. To test the container
 without touching your own Compose data, use a separate project name and port:
 
 ```sh
-export GT_HOST_PORT=8099
+export GT_HOST_PORT=8099 GT_LIVEKIT_NODE_IP="$(scripts/node-ip.sh)"
 docker compose -p gt-e2e up --build --wait
 for u in e2e-dm e2e-other-dm; do
   printf '%s\n' 'e2e only - not a real credential' |
     docker compose -p gt-e2e exec -T app /app/gaming-table dm create "$u" --password-stdin
 done
-(cd web && GT_E2E_BASE_URL=http://127.0.0.1:8099 npx playwright test)
+(cd web && GT_E2E_BASE_URL=http://127.0.0.1:8099 GT_E2E_LIVEKIT_API_KEY=compose npx playwright test)
 docker compose -p gt-e2e down --volumes   # removes only the gt-e2e test data
 ```
 
 The accounts must match `web/e2e/fixtures.ts`. Their throwaway password is
-used only for disposable test data.
+used only for disposable test data. Setting `GT_E2E_LIVEKIT_API_KEY` to any
+value enables the voice/video tests; the stack's own LiveKit serves them.
+Stop any other LiveKit using port 7880 first.
 
 ## Repository layout
 

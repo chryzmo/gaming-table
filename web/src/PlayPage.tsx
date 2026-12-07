@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'react-router';
 import { fetchGuestSession, type GuestSession } from './api.ts';
+import { LazyCallPanel as CallPanel } from './LazyCallPanel.tsx';
 import { DeviceCheck } from './DeviceCheck.tsx';
 import { useLiveSession } from './live.ts';
 
@@ -105,6 +106,7 @@ function LiveGuestView({ session }: { session: GuestSession }) {
         {!state.dmConnected && (
           <p className="hint">Your game master is temporarily disconnected.</p>
         )}
+        <CallPanel campaignId={campaignId} active={live} />
         <h3>Players here ({state.participants.length})</h3>
         <ul className="player-list" aria-label="Players here">
           {state.participants.map((p) => (
@@ -114,7 +116,6 @@ function LiveGuestView({ session }: { session: GuestSession }) {
             </li>
           ))}
         </ul>
-        <p className="hint">Voice, video and the tabletop are coming in a later version.</p>
       </>
     );
   }

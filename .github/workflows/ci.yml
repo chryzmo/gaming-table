@@ -94,8 +94,8 @@ jobs:
         working-directory: web
       - run: npm run build
         working-directory: web
-      - run: npm run e2e
-        working-directory: web
+      # Starts a throwaway LiveKit for the voice/video tests (required in CI).
+      - run: scripts/e2e.sh
       - uses: actions/upload-artifact@v7
         if: failure()
         with:

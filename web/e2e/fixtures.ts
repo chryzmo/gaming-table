@@ -14,6 +14,9 @@ export const e2eOtherDM = {
 
 export const e2eAccounts = [e2eDM, e2eOtherDM] as const;
 
+/** Whether scripts/e2e.sh started LiveKit, so voice/video can be tested. */
+export const mediaE2E = !!process.env.GT_E2E_LIVEKIT_API_KEY;
+
 export async function signIn(page: Page, account: { username: string; password: string }) {
   await page.goto('/login');
   await page.getByLabel('Username').fill(account.username);

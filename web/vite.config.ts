@@ -18,6 +18,9 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     sourcemap: true,
+    // The voice/video chunk (livekit-client, ~570 kB) is loaded only after
+    // admission; the initial bundle stays far below this.
+    chunkSizeWarningLimit: 650,
   },
   test: {
     environment: 'jsdom',
