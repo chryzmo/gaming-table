@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { e2eDM } from './fixtures.ts';
 
-async function signIn(page: Page, username: string, password: string) {
+async function submitSignIn(page: Page, username: string, password: string) {
   await page.getByLabel('Username').fill(username);
   await page.getByLabel('Password').fill(password);
   await page.getByRole('button', { name: 'Sign in' }).click();
@@ -15,14 +15,14 @@ test('signed-out visitors are sent to sign-in', async ({ page }) => {
 
 test('wrong password shows an error and sets no session', async ({ page, context }) => {
   await page.goto('/login');
-  await signIn(page, e2eDM.username, 'definitely the wrong password');
+  await submitSignIn(page, e2eDM.username, 'definitely the wrong password');
   await expect(page.getByRole('alert')).toHaveText('Incorrect username or password.');
   expect(await context.cookies()).toEqual([]);
 });
 
 test('DM signs in, stays signed in across reloads, and signs out', async ({ page, context }) => {
   await page.goto('/');
-  await signIn(page, e2eDM.username, e2eDM.password);
+  await submitSignIn(page, e2eDM.username, e2eDM.password);
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByText(`Signed in as ${e2eDM.username}`)).toBeVisible();
 

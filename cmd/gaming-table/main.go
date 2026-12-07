@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/chryzmo/gaming-table/internal/auth"
+	"github.com/chryzmo/gaming-table/internal/campaign"
 	"github.com/chryzmo/gaming-table/internal/config"
 	"github.com/chryzmo/gaming-table/internal/server"
 	"github.com/chryzmo/gaming-table/internal/storage"
@@ -106,11 +107,15 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, ready ch
 	if err := authStore.DeleteExpiredSessions(ctx); err != nil {
 		return fmt.Errorf("delete expired sessions: %w", err)
 	}
+	authAPI := auth.NewHandler(authStore, logger, cfg.CookieSecure)
 	handler, err := server.New(server.Options{
 		Logger: logger,
 		DB:     db,
 		WebDir: cfg.WebDir,
-		APIs:   []server.API{auth.NewHandler(authStore, logger, cfg.CookieSecure)},
+		APIs: []server.API{
+			authAPI,
+			campaign.NewHandler(campaign.NewStore(db), logger, authAPI.RequireDM),
+		},
 	})
 	if err != nil {
 		return err

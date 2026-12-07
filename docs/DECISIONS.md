@@ -161,6 +161,14 @@ by someone else return 404, so responses never confirm that an ID exists.
 **D24. Frontend routing.** `react-router` (MIT) in declarative mode. Server data is
 typed `unknown` until validated by small hand-written guards.
 
+**D25. Campaigns.** Names are trimmed, 1-80 characters, with no control characters.
+They don't need to be unique. Lists are ordered by name, ignoring case. Each DM can
+have at most 200 campaigns, enforced inside the insert transaction so concurrent
+requests can't exceed it. Deletion is permanent and cascades to everything the
+campaign owns; the UI requires an explicit confirmation dialog. Ownership is
+checked in every SQL statement (`WHERE id = ? AND dm_id = ?`), not only at the
+route level.
+
 ## Open questions for the maintainer
 
 - Final product name (see D1); due before the first public release (M7).

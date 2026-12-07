@@ -1,5 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
-import { e2eDM } from './e2e/fixtures.ts';
+import { e2eAccounts } from './e2e/fixtures.ts';
 
 // End-to-end tests run against the real Go server serving the production
 // frontend build (run `npm run build` first; `make e2e` does both).
@@ -18,12 +18,15 @@ export default defineConfig({
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: {
     // A fresh data directory per run keeps tests independent of local state.
-    // The DM account is created through the real CLI, as an operator would.
+    // DM accounts are created through the real CLI, as an operator would.
     command: [
       'rm -rf web/.e2e-data',
       'mkdir -p web/.e2e-data',
       'go build -o web/.e2e-data/gaming-table ./cmd/gaming-table',
-      `printf '%s\\n' '${e2eDM.password}' | web/.e2e-data/gaming-table dm create ${e2eDM.username} --password-stdin`,
+      ...e2eAccounts.map(
+        (a) =>
+          `printf '%s\\n' '${a.password}' | web/.e2e-data/gaming-table dm create ${a.username} --password-stdin`,
+      ),
       'exec web/.e2e-data/gaming-table serve',
     ].join(' && '),
     cwd: '..',

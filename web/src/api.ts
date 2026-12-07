@@ -106,3 +106,58 @@ export async function fetchServerStatus(signal?: AbortSignal): Promise<ServerSta
   }
   return 'unreachable';
 }
+
+/** A DM's campaign (see api/openapi.yaml). */
+export interface Campaign {
+  id: string;
+  name: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function parseCampaign(value: unknown): Campaign {
+  if (
+    isRecord(value) &&
+    typeof value.id === 'string' &&
+    typeof value.name === 'string' &&
+    typeof value.createdAt === 'string' &&
+    typeof value.updatedAt === 'string'
+  ) {
+    return {
+      id: value.id,
+      name: value.name,
+      createdAt: value.createdAt,
+      updatedAt: value.updatedAt,
+    };
+  }
+  throw new ApiError(0, 'invalid_response', 'unexpected response from server');
+}
+
+export async function listCampaigns(): Promise<Campaign[]> {
+  const body = await apiRequest('GET', '/api/campaigns');
+  if (isRecord(body) && Array.isArray(body.campaigns)) {
+    return body.campaigns.map(parseCampaign);
+  }
+  throw new ApiError(0, 'invalid_response', 'unexpected response from server');
+}
+
+const campaignPath = (id: string) => `/api/campaigns/${encodeURIComponent(id)}`;
+
+export async function getCampaign(id: string): Promise<Campaign> {
+  return parseCampaign(await apiRequest('GET', campaignPath(id)));
+}
+
+export async function createCampaign(name: string): Promise<Campaign> {
+  return parseCampaign(await apiRequest('POST', '/api/campaigns', { name }));
+}
+
+export async function renameCampaign(id: string, name: string): Promise<Campaign> {
+  return parseCampaign(await apiRequest('PATCH', campaignPath(id), { name }));
+}
+
+export async function deleteCampaign(id: string): Promise<void> {
+  await apiRequest('DELETE', campaignPath(id));
+}
+
+/** Maximum campaign name length, matching the server. */
+export const maxCampaignNameChars = 80;

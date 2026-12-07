@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router';
-import { HomePage } from './HomePage.tsx';
+import { CampaignPage } from './CampaignPage.tsx';
+import { CampaignsPage } from './CampaignsPage.tsx';
+import { DMLayout } from './DMLayout.tsx';
 import { LoginPage } from './LoginPage.tsx';
 import { SessionProvider, useSession } from './session.tsx';
 
@@ -35,13 +37,15 @@ export function AppRoutes() {
     <Routes>
       <Route path="/login" element={<LoginPage />} />
       <Route
-        path="/"
         element={
           <RequireDM>
-            <HomePage />
+            <DMLayout />
           </RequireDM>
         }
-      />
+      >
+        <Route index element={<CampaignsPage />} />
+        <Route path="campaigns/:id" element={<CampaignPage />} />
+      </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Gaming Table HTTP API
-  version: 0.1.0
+  version: 0.2.0
   description: |
     REST API served by the Go server under /api. Keep this document in sync
     with the handlers as endpoints are added. Real-time session traffic uses
@@ -125,6 +125,121 @@ paths:
                   value: { dm: { id: z6nm4ta76caj3ffj4vz3c3zvby, username: alice } }
                 signedOut:
                   value: { dm: null }
+  /api/campaigns:
+    get:
+      operationId: listCampaigns
+      summary: List the signed-in DM's campaigns
+      description: Ordered by name, case-insensitively. Only the caller's own campaigns are ever returned.
+      responses:
+        '200':
+          description: The DM's campaigns (possibly empty).
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [campaigns]
+                additionalProperties: false
+                properties:
+                  campaigns:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Campaign'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      operationId: createCampaign
+      summary: Create a campaign
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CampaignName'
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Campaign'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/CrossOrigin'
+        '409':
+          description: The DM already has the maximum of 200 campaigns (`limit_reached`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/InvalidName'
+  /api/campaigns/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: getCampaign
+      summary: Get one of the DM's campaigns
+      responses:
+        '200':
+          description: The campaign.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Campaign'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      operationId: renameCampaign
+      summary: Rename a campaign
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CampaignName'
+      responses:
+        '200':
+          description: Renamed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Campaign'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/CrossOrigin'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/InvalidName'
+    delete:
+      operationId: deleteCampaign
+      summary: Permanently delete a campaign
+      description: Deletes the campaign and everything that belongs to it. This cannot be undone.
+      responses:
+        '204':
+          description: Deleted.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/CrossOrigin'
+        '404':
+          $ref: '#/components/responses/NotFound'
 components:
   securitySchemes:
     dmSession:
@@ -173,6 +288,30 @@ components:
           oneOf:
             - $ref: '#/components/schemas/DMAccount'
             - type: 'null'
+    CampaignName:
+      type: object
+      required: [name]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          description: Trimmed; 1-80 characters; no control characters.
+    Campaign:
+      type: object
+      required: [id, name, createdAt, updatedAt]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          description: Opaque identifier.
+        name:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
     Error:
       description: Error envelope returned on failure by every API endpoint, and with 404 for unknown paths under /api.
       type: object
@@ -187,11 +326,31 @@ components:
               description: |
                 Stable machine-readable code: invalid_json, unsupported_media_type,
                 too_large, cross_origin, unauthorized, invalid_credentials,
-                rate_limited, not_found, internal.
+                rate_limited, not_found, invalid_name, limit_reached, internal.
             message:
               type: string
               description: Human-readable message; never contains internal details.
   responses:
+    Unauthorized:
+      description: Not signed in (`unauthorized`).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: |
+        No such resource for this caller (`not_found`). Resources owned by
+        someone else return this same response.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    InvalidName:
+      description: Name empty, too long or containing control characters (`invalid_name`).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
     BadRequest:
       description: Malformed request (`invalid_json`).
       content:

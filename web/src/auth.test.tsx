@@ -13,7 +13,12 @@ function mockServer(routes: Record<string, Handler>) {
     const url = input instanceof Request ? input.url : input.toString();
     const key = `${init?.method ?? 'GET'} ${url}`;
     const handler = routes[key];
-    if (!handler) return Promise.resolve(Response.json({ status: 'ok' }));
+    if (!handler) {
+      // Health checks and the (empty) campaign list.
+      return Promise.resolve(
+        Response.json(url === '/api/campaigns' ? { campaigns: [] } : { status: 'ok' }),
+      );
+    }
     return Promise.resolve(handler(init));
   });
 }
