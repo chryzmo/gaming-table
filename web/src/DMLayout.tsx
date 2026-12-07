@@ -1,16 +1,19 @@
 import { useState } from 'react';
+import { Link, Outlet } from 'react-router';
 import { useSession } from './session.tsx';
 
-/** Signed-in DM landing page. Campaign management arrives in the next slice. */
-export function HomePage() {
+/** Page frame for signed-in DM pages: title, account and sign-out. */
+export function DMLayout() {
   const { state, signOut } = useSession();
   const [error, setError] = useState(false);
   if (state.status !== 'signed-in') return null;
 
   return (
-    <main className="shell">
+    <div className="page">
       <header className="topbar">
-        <h1>Gaming Table</h1>
+        <Link to="/" className="brand">
+          Gaming Table
+        </Link>
         <div className="account">
           <span>
             Signed in as <strong>{state.dm.username}</strong>
@@ -34,7 +37,9 @@ export function HomePage() {
           Sign-out failed. Try again.
         </p>
       )}
-      <p>Your campaigns will appear here.</p>
-    </main>
+      <main>
+        <Outlet />
+      </main>
+    </div>
   );
 }

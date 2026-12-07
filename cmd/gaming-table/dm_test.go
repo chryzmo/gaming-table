@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -97,33 +98,8 @@ func TestCLIAccountSignsInToRunningServer(t *testing.T) {
 		t.Fatalf("create: %+v", r)
 	}
 
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	ready := make(chan net.Addr, 1)
-	done := make(chan error, 1)
-	cfg := config.Config{Addr: "127.0.0.1:0", DataDir: dir}
-	go func() { done <- serve(ctx, cfg, slog.New(slog.DiscardHandler), ready) }()
-	var addr net.Addr
-	select {
-	case addr = <-ready:
-	case err := <-done:
-		t.Fatalf("serve: %v", err)
-	case <-time.After(10 * time.Second):
-		t.Fatal("server did not start")
-	}
-	base := "http://" + addr.String()
-	jar, _ := cookiejar.New(nil)
-	client := &http.Client{Jar: jar}
-
-	body, _ := json.Marshal(map[string]string{"username": "alice", "password": cliPassword})
-	resp, err := client.Post(base+"/api/auth/login", "application/json", bytes.NewReader(body))
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = resp.Body.Close()
-	if resp.StatusCode != 200 {
-		t.Fatalf("login: %s", resp.Status)
-	}
+	base, stop := startServer(t, dir)
+	client := signedInClient(t, base, "alice")
 	signedIn := func() bool {
 		resp, err := client.Get(base + "/api/auth/session")
 		if err != nil {
@@ -147,8 +123,55 @@ func TestCLIAccountSignsInToRunningServer(t *testing.T) {
 	if signedIn() {
 		t.Fatal("still signed in after CLI disable")
 	}
-	cancel()
-	if err := <-done; err != nil {
+	stop()
+}
+
+// startServer runs the real server on a loopback port with dataDir and
+// returns its base URL and a function that shuts it down and checks the exit.
+func startServer(t *testing.T, dataDir string) (string, func()) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	ready := make(chan net.Addr, 1)
+	done := make(chan error, 1)
+	cfg := config.Config{Addr: "127.0.0.1:0", DataDir: dataDir}
+	go func() { done <- serve(ctx, cfg, slog.New(slog.DiscardHandler), ready) }()
+	var addr net.Addr
+	select {
+	case addr = <-ready:
+	case err := <-done:
+		cancel()
+		t.Fatalf("serve: %v", err)
+	case <-time.After(10 * time.Second):
+		cancel()
+		t.Fatal("server did not start")
+	}
+	var once sync.Once
+	stop := func() {
+		once.Do(func() {
+			cancel()
+			if err := <-done; err != nil {
+				t.Errorf("serve: %v", err)
+			}
+		})
+	}
+	t.Cleanup(stop)
+	return "http://" + addr.String(), stop
+}
+
+// signedInClient signs username in (password cliPassword) and returns an
+// HTTP client carrying its session cookie.
+func signedInClient(t *testing.T, base, username string) *http.Client {
+	t.Helper()
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Jar: jar}
+	body, _ := json.Marshal(map[string]string{"username": username, "password": cliPassword})
+	resp, err := client.Post(base+"/api/auth/login", "application/json", bytes.NewReader(body))
+	if err != nil {
 		t.Fatal(err)
 	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("login %s: %s", username, resp.Status)
+	}
+	return client
 }
