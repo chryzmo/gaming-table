@@ -93,7 +93,10 @@ Sign in as a DM, open a campaign and choose **Create invitation link**. Open
 the link in a private window or another browser profile (guests are identified
 by a per-campaign cookie, so a window that shares cookies is the same guest),
 enter a display name, and you land in the waiting room. The DM's campaign page
-lists the player and can remove them or revoke the link. Revoking stops new
+shows who is waiting; **Start session** admits them all at once, and players
+who arrive later go straight in. **End session** returns everyone to the
+waiting room. The DM can remove a player (disconnecting them immediately) or
+revoke the link. Revoking stops new
 joins only; players already in keep access (see D20 and D26 in
 [DECISIONS.md](DECISIONS.md)).
 
@@ -184,11 +187,13 @@ internal/guest/           Shared invitations and accountless guest identities
 internal/config/          Environment configuration
 internal/httpapi/         JSON request/response helpers and error envelope
 internal/ratelimit/       In-memory throttling counters
+internal/session/         Live sessions: application WebSocket, presence, admission
 internal/token/           Random IDs, secrets and hashing
 internal/server/          HTTP handler: API routes, middleware, static frontend
 internal/storage/         SQLite connection settings and migration runner
 internal/storage/migrations/  Embedded, versioned SQL migrations
-api/openapi.yaml          HTTP API contract (keep in sync with internal/server)
+api/openapi.yaml          HTTP API contract (keep in sync with the handlers)
+api/realtime.md           Application WebSocket protocol
 .githooks/                Git hooks (pre-commit, commit-msg); enabled by make hooks
 scripts/                  Tool installer and hook regression tests
 web/                      React + TypeScript frontend (Vite)

@@ -40,7 +40,7 @@ test('guest joins through the shared link, is remembered, and loses access when 
 
   // The DM sees the player; revoking the link keeps them in (D20).
   await page.reload();
-  const players = page.getByRole('list', { name: 'Players' });
+  const players = page.getByRole('list', { name: 'Players', exact: true });
   await expect(players.getByText('Grog')).toBeVisible();
   await page.getByRole('button', { name: 'Revoke link' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Revoke link' }).click();

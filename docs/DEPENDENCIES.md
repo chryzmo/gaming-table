@@ -17,6 +17,7 @@ removing a direct dependency. Lockfiles (`go.sum`,
 | └ `golang.org/x/sys` | BSD-3-Clause | Driver transitive dependency |
 | `golang.org/x/crypto` | BSD-3-Clause | Argon2id password hashing |
 | `golang.org/x/term` | BSD-3-Clause | Hidden password prompt in the CLI |
+| `github.com/coder/websocket` | ISC | Application WebSocket (no transitive dependencies) |
 | Go standard library | BSD-3-Clause | Compiled into the binary |
 | `react`, `react-dom` (+ `scheduler`) | MIT | UI; bundled into `web/dist` |
 | `react-router` (+ `cookie`, `set-cookie-parser`) | MIT | Client-side routing; bundled into `web/dist` |

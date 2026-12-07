@@ -195,6 +195,40 @@ route level.
   a shared `internal/ratelimit` package. `last_seen_at` is written at most hourly.
 - **Deleting a campaign** cascades to its invitations and guests.
 
+**D27. Live sessions and the application WebSocket.** Protocol in
+[api/realtime.md](../api/realtime.md).
+- **Library:** `github.com/coder/websocket` (ISC, no dependencies). Its
+  `Accept` rejects cross-origin handshakes, which protects against cross-site
+  WebSocket hijacking with the user's cookies.
+- **One endpoint per campaign:** `/api/campaigns/{id}/live`. The owning DM
+  connects as DM; anyone else needs the campaign's guest cookie. A refused
+  handshake is a 404, the same as a campaign that doesn't exist.
+- **Live state** (whether the session is live, and who is connected) is in
+  memory, owned by one hub in the single application process. Restart ends live
+  sessions; connections close with 1001 and clients reconnect.
+- **Admission is derived, not stored:** a guest is admitted exactly while the
+  session is live. This implements D19 (start admits everyone waiting; later
+  arrivals go straight in) without per-guest state. Ending the session returns
+  guests to the waiting room. A DM disconnection never ends a session.
+- **Snapshots:** every change sends each recipient a complete snapshot built for
+  them, with a monotonic `rev`. Live state is tiny, so incremental events aren't
+  needed yet; M3 can add events alongside snapshots. Waiting guests receive only
+  their own status.
+- **Authorization:** re-checked on every DM command (sign-out, disabling and
+  deletion take effect) and on every reconnect. Removing a guest or deleting the
+  campaign closes the affected connections at once (4001/4002), through hooks
+  from the guest and campaign handlers.
+- **Bounds:**
+  - 4 KiB per message and 30 messages per 10 s per connection;
+  - a 64-message send queue, with slow consumers disconnected rather than
+    waited for;
+  - 100 connections per campaign;
+  - pings every 25 s.
+
+  Read contexts are never cancelled, because cancelling one makes the library drop
+  the connection without a close frame; connections end through an explicit close
+  handshake.
+
 ## Open questions for the maintainer
 
 - Final product name (see D1); due before the first public release (M7).

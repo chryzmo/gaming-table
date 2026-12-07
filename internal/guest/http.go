@@ -38,6 +38,7 @@ type Handler struct {
 	cookieSecure   bool
 	invalidSecrets *ratelimit.Counter
 	newGuests      *ratelimit.Counter
+	onRemoved      []func(campaignID, guestID string)
 }
 
 // NewHandler returns the invitation and guest API. requireDM is
@@ -56,6 +57,26 @@ func NewHandler(store *Store, logger *slog.Logger, requireDM func(http.Handler) 
 		invalidSecrets: ratelimit.New(maxInvalidSecretsPerClient, joinWindow, store.now),
 		newGuests:      ratelimit.New(maxNewGuestsPerClient, identityWindow, store.now),
 	}
+}
+
+// OnRemoved registers fn to run after the DM removes a guest (for example, to
+// disconnect the guest's live connections). Call before serving.
+func (h *Handler) OnRemoved(fn func(campaignID, guestID string)) {
+	h.onRemoved = append(h.onRemoved, fn)
+}
+
+// CurrentGuest returns the request browser's guest identity in campaignID, or
+// ErrNoGuest. It writes no response.
+func (h *Handler) CurrentGuest(r *http.Request, campaignID string) (Guest, error) {
+	if !idPattern.MatchString(campaignID) {
+		return Guest{}, ErrNoGuest
+	}
+	credential := h.credentialFor(r)(campaignID)
+	if credential == "" {
+		return Guest{}, ErrNoGuest
+	}
+	_, g, err := h.store.GuestSession(r.Context(), campaignID, credential)
+	return g, err
 }
 
 // Register adds the routes to mux.
@@ -141,6 +162,9 @@ func (h *Handler) removeGuest(w http.ResponseWriter, r *http.Request, dm auth.Ac
 		return
 	}
 	h.logger.InfoContext(r.Context(), "guest removed", "dm_id", dm.ID, "campaign_id", campaignID, "guest_id", guestID)
+	for _, fn := range h.onRemoved {
+		fn(campaignID, guestID)
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 

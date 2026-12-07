@@ -14,12 +14,19 @@ type Handler struct {
 	store     *Store
 	logger    *slog.Logger
 	requireDM func(http.Handler) http.Handler
+	onDeleted []func(campaignID string)
 }
 
 // NewHandler returns the campaign API. requireDM must reject requests without
 // a valid DM session and place the account in the context (auth.RequireDM).
 func NewHandler(store *Store, logger *slog.Logger, requireDM func(http.Handler) http.Handler) *Handler {
 	return &Handler{store: store, logger: logger, requireDM: requireDM}
+}
+
+// OnDeleted registers fn to run after a campaign is deleted (for example, to
+// disconnect its live session). Call before serving.
+func (h *Handler) OnDeleted(fn func(campaignID string)) {
+	h.onDeleted = append(h.onDeleted, fn)
 }
 
 // Register adds the campaign routes to mux.
@@ -103,6 +110,9 @@ func (h *Handler) delete(w http.ResponseWriter, r *http.Request, dm auth.Account
 		return
 	}
 	h.logger.InfoContext(r.Context(), "campaign deleted", "dm_id", dm.ID, "campaign_id", id)
+	for _, fn := range h.onDeleted {
+		fn(id)
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 

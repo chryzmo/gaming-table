@@ -11,6 +11,7 @@ import {
 import { createErrorMessage } from './CampaignsPage.tsx';
 import { ConfirmDialog } from './ConfirmDialog.tsx';
 import { InvitationPanel } from './InvitationPanel.tsx';
+import { LiveSessionPanel } from './LiveSessionPanel.tsx';
 import { PlayersPanel } from './PlayersPanel.tsx';
 
 type PageState =
@@ -19,7 +20,7 @@ type PageState =
   | { status: 'error' }
   | { status: 'ready'; campaign: Campaign };
 
-/** One campaign: rename, invitation link, players and delete. */
+/** One campaign: live session, rename, invitation link, players and delete. */
 export function CampaignPage() {
   const { id = '' } = useParams();
   const [page, setPage] = useState<PageState>({ status: 'loading' });
@@ -155,6 +156,7 @@ function CampaignDetails({
           {error}
         </p>
       )}
+      <LiveSessionPanel campaignId={campaign.id} />
       <InvitationPanel campaignId={campaign.id} />
       <PlayersPanel campaignId={campaign.id} />
       <div className="danger-zone">

@@ -20,6 +20,7 @@ import (
 	"github.com/chryzmo/gaming-table/internal/config"
 	"github.com/chryzmo/gaming-table/internal/guest"
 	"github.com/chryzmo/gaming-table/internal/server"
+	"github.com/chryzmo/gaming-table/internal/session"
 	"github.com/chryzmo/gaming-table/internal/storage"
 )
 
@@ -109,14 +110,21 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, ready ch
 		return fmt.Errorf("delete expired sessions: %w", err)
 	}
 	authAPI := auth.NewHandler(authStore, logger, cfg.CookieSecure)
+	campaignStore := campaign.NewStore(db)
+	campaignAPI := campaign.NewHandler(campaignStore, logger, authAPI.RequireDM)
+	guestAPI := guest.NewHandler(guest.NewStore(db), logger, authAPI.RequireDM, cfg.CookieSecure)
+	hub := session.NewHub(logger)
+	campaignAPI.OnDeleted(hub.CampaignDeleted)
+	guestAPI.OnRemoved(hub.GuestRemoved)
 	handler, err := server.New(server.Options{
 		Logger: logger,
 		DB:     db,
 		WebDir: cfg.WebDir,
 		APIs: []server.API{
 			authAPI,
-			campaign.NewHandler(campaign.NewStore(db), logger, authAPI.RequireDM),
-			guest.NewHandler(guest.NewStore(db), logger, authAPI.RequireDM, cfg.CookieSecure),
+			campaignAPI,
+			guestAPI,
+			session.NewHandler(hub, logger, authAPI, campaignStore, guestAPI),
 		},
 	})
 	if err != nil {
@@ -154,8 +162,12 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, ready ch
 	logger.Info("shutting down")
 	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 	defer cancel()
-	if err := srv.Shutdown(shutdownCtx); err != nil {
-		return fmt.Errorf("shutdown: %w", err)
+	// Live connections are hijacked, so srv.Shutdown does not wait for them:
+	// close them (clients reconnect after the restart) before the database.
+	shutdownErr := srv.Shutdown(shutdownCtx)
+	hub.Shutdown(shutdownCtx)
+	if shutdownErr != nil {
+		return fmt.Errorf("shutdown: %w", shutdownErr)
 	}
 	if err := <-errCh; err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return fmt.Errorf("serve: %w", err)

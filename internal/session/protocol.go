@@ -1,0 +1,113 @@
+// Package session runs live campaign sessions: the application WebSocket,
+// presence, the waiting room and admission.
+//
+// Live state is in memory and owned by this process: a restart ends every
+// live session (campaign data is unaffected). Every message a client
+// receives is built for that recipient; waiting guests receive nothing about
+// the campaign beyond their own status.
+package session
+
+import (
+	"time"
+
+	"github.com/coder/websocket"
+)
+
+// ProtocolVersion is sent in every snapshot; bump it on incompatible changes.
+const ProtocolVersion = 1
+
+// Command types sent by clients.
+const (
+	CmdGetSnapshot  = "getSnapshot"
+	CmdStartSession = "startSession"
+	CmdEndSession   = "endSession"
+)
+
+// Command is a client message. RequestID (1-64 characters of [A-Za-z0-9_-])
+// is echoed in the result or error.
+type Command struct {
+	Type      string `json:"type"`
+	RequestID string `json:"requestId"`
+}
+
+// Server message types.
+const (
+	MsgSnapshot = "snapshot"
+	MsgResult   = "result"
+	MsgError    = "error"
+)
+
+// SnapshotMessage carries the complete recipient-filtered state. Rev
+// increases with every change of the campaign's live state; a client that
+// suspects a gap sends getSnapshot.
+type SnapshotMessage struct {
+	Type     string `json:"type"`
+	Protocol int    `json:"protocol"`
+	Rev      uint64 `json:"rev"`
+	State    State  `json:"state"`
+}
+
+// State is one recipient's view of the live campaign.
+type State struct {
+	You     You          `json:"you"`
+	Session SessionState `json:"session"`
+	// DMConnected is null for recipients who are not admitted.
+	DMConnected *bool `json:"dmConnected"`
+	// Participants are the connected guests, one entry per identity; empty
+	// for recipients who are not admitted.
+	Participants []Participant `json:"participants"`
+}
+
+// Role is a participant's role in a campaign.
+type Role string
+
+// Roles.
+const (
+	RoleDM    Role = "dm"
+	RoleGuest Role = "guest"
+)
+
+// You describes the recipient.
+type You struct {
+	Role        Role   `json:"role"`
+	GuestID     string `json:"guestId,omitempty"`
+	DisplayName string `json:"displayName,omitempty"`
+	// Admitted is true for the DM, and for guests while the session is live.
+	Admitted bool `json:"admitted"`
+}
+
+// SessionState describes whether the DM has started the session.
+//
+//nolint:revive // session.SessionState reads better than session.State here, which is taken.
+type SessionState struct {
+	Live      bool       `json:"live"`
+	StartedAt *time.Time `json:"startedAt"`
+}
+
+// Participant is a connected guest.
+type Participant struct {
+	GuestID     string `json:"guestId"`
+	DisplayName string `json:"displayName"`
+}
+
+// ResultMessage acknowledges a successful command.
+type ResultMessage struct {
+	Type      string `json:"type"`
+	RequestID string `json:"requestId"`
+}
+
+// ErrorMessage reports a rejected command. RequestID is empty when the
+// message could not be parsed.
+type ErrorMessage struct {
+	Type      string `json:"type"`
+	RequestID string `json:"requestId"`
+	Code      string `json:"code"`
+	Message   string `json:"message"`
+}
+
+// Application close codes. Clients must not reconnect after these.
+const (
+	CloseRemoved         websocket.StatusCode = 4001
+	CloseCampaignDeleted websocket.StatusCode = 4002
+	CloseUnauthorized    websocket.StatusCode = 4003
+)
