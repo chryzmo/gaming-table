@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
+import { e2eDM } from './e2e/fixtures.ts';
 
 // End-to-end tests run against the real Go server serving the production
 // frontend build (run `npm run build` first; `make e2e` does both).
@@ -17,7 +18,14 @@ export default defineConfig({
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
   webServer: {
     // A fresh data directory per run keeps tests independent of local state.
-    command: 'rm -rf web/.e2e-data && go run ./cmd/gaming-table serve',
+    // The DM account is created through the real CLI, as an operator would.
+    command: [
+      'rm -rf web/.e2e-data',
+      'mkdir -p web/.e2e-data',
+      'go build -o web/.e2e-data/gaming-table ./cmd/gaming-table',
+      `printf '%s\\n' '${e2eDM.password}' | web/.e2e-data/gaming-table dm create ${e2eDM.username} --password-stdin`,
+      'exec web/.e2e-data/gaming-table serve',
+    ].join(' && '),
     cwd: '..',
     url: `${baseURL}/api/health`,
     env: {
@@ -25,6 +33,8 @@ export default defineConfig({
       GT_DATA_DIR: 'web/.e2e-data',
       GT_WEB_DIR: 'web/dist',
       GT_LOG_FORMAT: 'text',
+      // Plain HTTP on loopback; production keeps Secure cookies.
+      GT_COOKIE_SECURE: 'false',
     },
     reuseExistingServer: false,
     timeout: 180_000,

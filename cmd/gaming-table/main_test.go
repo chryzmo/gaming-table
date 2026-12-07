@@ -34,13 +34,14 @@ func TestHealthURL(t *testing.T) {
 func TestRunCommands(t *testing.T) {
 	env := func(string) string { return "" }
 	var out, errOut bytes.Buffer
-	if code := run(t.Context(), []string{"version"}, env, &out, &errOut); code != 0 || strings.TrimSpace(out.String()) != version {
+	cio := cliIO{stdin: strings.NewReader(""), stdout: &out, stderr: &errOut}
+	if code := run(t.Context(), []string{"version"}, env, cio); code != 0 || strings.TrimSpace(out.String()) != version {
 		t.Errorf("version: code %d, out %q", code, out.String())
 	}
-	if code := run(t.Context(), nil, env, &out, &errOut); code != 2 {
+	if code := run(t.Context(), nil, env, cio); code != 2 {
 		t.Errorf("no args: code %d", code)
 	}
-	if code := run(t.Context(), []string{"bogus"}, env, &out, &errOut); code != 2 {
+	if code := run(t.Context(), []string{"bogus"}, env, cio); code != 2 {
 		t.Errorf("unknown command: code %d", code)
 	}
 	bad := func(k string) string {
@@ -49,7 +50,7 @@ func TestRunCommands(t *testing.T) {
 		}
 		return ""
 	}
-	if code := run(t.Context(), []string{"serve"}, bad, &out, &errOut); code != 2 {
+	if code := run(t.Context(), []string{"serve"}, bad, cio); code != 2 {
 		t.Errorf("invalid config: code %d", code)
 	}
 }

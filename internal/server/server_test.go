@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/chryzmo/gaming-table/internal/httpapi"
 )
 
 type fakeDB struct{ err error }
@@ -69,7 +71,7 @@ func TestUnknownAPIRouteIsJSON404(t *testing.T) {
 	h, _ := newTestHandler(t, fakeDB{}, writeWebDir(t))
 	for _, target := range []string{"/api/nope", "/api/", "/api/health/extra"} {
 		rec := do(h, http.MethodGet, target)
-		var body ErrorResponse
+		var body httpapi.ErrorResponse
 		if rec.Code != http.StatusNotFound || json.Unmarshal(rec.Body.Bytes(), &body) != nil || body.Error.Code != "not_found" {
 			t.Errorf("%s: got %d %q", target, rec.Code, rec.Body.String())
 		}
@@ -233,5 +235,33 @@ func TestNoWebDirServesAPIOnly(t *testing.T) {
 	h, _ := newTestHandler(t, fakeDB{}, "")
 	if rec := do(h, http.MethodGet, "/"); rec.Code != http.StatusNotFound {
 		t.Errorf("status = %d", rec.Code)
+	}
+}
+
+func TestCrossOriginMutationsRejected(t *testing.T) {
+	h, _ := newTestHandler(t, fakeDB{}, "")
+	for name, hdr := range map[string][2]string{
+		"sec-fetch-site": {"Sec-Fetch-Site", "cross-site"},
+		"origin":         {"Origin", "https://evil.example"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "http://table.example/api/anything", nil)
+			req.Header.Set(hdr[0], hdr[1])
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			var body httpapi.ErrorResponse
+			if rec.Code != http.StatusForbidden || json.Unmarshal(rec.Body.Bytes(), &body) != nil || body.Error.Code != "cross_origin" {
+				t.Fatalf("got %d %q", rec.Code, rec.Body.String())
+			}
+		})
+	}
+	// Same-origin requests pass through (here to the JSON 404 catch-all).
+	req := httptest.NewRequest(http.MethodPost, "http://table.example/api/anything", nil)
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	req.Header.Set("Origin", "http://table.example")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("same-origin request: got %d", rec.Code)
 	}
 }

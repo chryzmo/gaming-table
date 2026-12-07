@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"strings"
 )
 
@@ -22,6 +23,9 @@ type Config struct {
 	LogLevel slog.Level
 	// LogFormat is "json" or "text".
 	LogFormat string
+	// CookieSecure marks cookies Secure (HTTPS only). It must be true in any
+	// deployment served over HTTPS; disable only for plain-HTTP local use.
+	CookieSecure bool
 }
 
 // Defaults applied when a variable is unset or empty.
@@ -41,6 +45,11 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 
 	var errs []error
+	secure, err := strconv.ParseBool(valueOr(getenv("GT_COOKIE_SECURE"), "true"))
+	if err != nil {
+		errs = append(errs, fmt.Errorf("GT_COOKIE_SECURE: must be true or false, got %q", getenv("GT_COOKIE_SECURE")))
+	}
+	cfg.CookieSecure = secure
 	if err := cfg.LogLevel.UnmarshalText([]byte(valueOr(getenv("GT_LOG_LEVEL"), "info"))); err != nil {
 		errs = append(errs, fmt.Errorf("GT_LOG_LEVEL: %w", err))
 	}

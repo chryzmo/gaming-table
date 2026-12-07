@@ -58,3 +58,91 @@ h1 {
 .status[data-status='unreachable']::before {
   background: var(--bad);
 }
+
+.shell.narrow {
+  max-width: 24rem;
+  width: 100%;
+}
+
+h2 {
+  font-size: 1.1rem;
+  font-weight: 600;
+  margin: 0 0 1rem;
+}
+
+.stack {
+  display: grid;
+  gap: 0.9rem;
+}
+
+label {
+  display: grid;
+  gap: 0.3rem;
+  font-weight: 600;
+}
+
+input {
+  font: inherit;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid GrayText;
+  border-radius: 0.4rem;
+  background: Field;
+  color: FieldText;
+}
+
+button {
+  font: inherit;
+  font-weight: 600;
+  padding: 0.55rem 1rem;
+  border: 1px solid var(--accent);
+  border-radius: 0.4rem;
+  background: var(--accent);
+  color: #fff;
+  cursor: pointer;
+}
+
+button.secondary {
+  background: transparent;
+  color: inherit;
+  border-color: GrayText;
+}
+
+button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+:is(button, input, a):focus-visible {
+  outline: 3px solid Highlight;
+  outline-offset: 2px;
+}
+
+.error {
+  color: var(--bad);
+  font-weight: 600;
+  margin: 0;
+}
+
+.hint {
+  color: GrayText;
+  font-size: 0.9rem;
+}
+
+.topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+}
+
+.topbar h1 {
+  margin: 0;
+}
+
+.account {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}

@@ -1,33 +1,58 @@
-import { useEffect, useState } from 'react';
-import { fetchServerStatus, type ServerStatus } from './api.ts';
+import type { ReactNode } from 'react';
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router';
+import { HomePage } from './HomePage.tsx';
+import { LoginPage } from './LoginPage.tsx';
+import { SessionProvider, useSession } from './session.tsx';
 
-const statusText: Record<ServerStatus, string> = {
-  checking: 'Checking server…',
-  ok: 'Server is running',
-  unavailable: 'Server is running, but its database is unavailable',
-  unreachable: 'Server is unreachable',
-};
+/** Renders children only for a signed-in DM; otherwise redirects to sign-in. */
+export function RequireDM({ children }: { children: ReactNode }) {
+  const { state } = useSession();
+  const location = useLocation();
+  if (state.status === 'loading') {
+    return (
+      <main className="shell" aria-busy="true">
+        <p>Loading…</p>
+      </main>
+    );
+  }
+  if (state.status === 'error') {
+    return (
+      <main className="shell">
+        <p role="alert" className="error">
+          Can’t reach the server. Check your connection and reload the page.
+        </p>
+      </main>
+    );
+  }
+  if (state.status === 'signed-out') {
+    return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+  }
+  return children;
+}
+
+export function AppRoutes() {
+  return (
+    <Routes>
+      <Route path="/login" element={<LoginPage />} />
+      <Route
+        path="/"
+        element={
+          <RequireDM>
+            <HomePage />
+          </RequireDM>
+        }
+      />
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  );
+}
 
 export function App() {
-  const [status, setStatus] = useState<ServerStatus>('checking');
-
-  useEffect(() => {
-    const controller = new AbortController();
-    fetchServerStatus(controller.signal).then(setStatus, () => {
-      // Aborted on unmount; nothing to update.
-    });
-    return () => {
-      controller.abort();
-    };
-  }, []);
-
   return (
-    <main className="shell">
-      <h1>Gaming Table</h1>
-      <p>A video-first virtual tabletop for casual groups. Features arrive in upcoming releases.</p>
-      <p role="status" className="status" data-status={status}>
-        {statusText[status]}
-      </p>
-    </main>
+    <BrowserRouter>
+      <SessionProvider>
+        <AppRoutes />
+      </SessionProvider>
+    </BrowserRouter>
   );
 }

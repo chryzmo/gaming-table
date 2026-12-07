@@ -8,15 +8,16 @@ test('frontend is served by the Go server and reports healthy', async ({ page })
   });
   page.on('pageerror', (error) => consoleErrors.push(error.message));
 
-  const response = await page.goto('/');
+  const response = await page.goto('/login');
   expect(response?.status()).toBe(200);
   await expect(page.getByRole('heading', { name: 'Gaming Table' })).toBeVisible();
   await expect(page.getByRole('status')).toHaveText('Server is running');
   expect(consoleErrors).toEqual([]);
 });
 
-test('client-side routes fall back to the application shell', async ({ page }) => {
-  await page.goto('/some/client/route');
+test('unknown client-side routes fall back to the application', async ({ page }) => {
+  const response = await page.goto('/some/client/route');
+  expect(response?.status()).toBe(200);
   await expect(page.getByRole('heading', { name: 'Gaming Table' })).toBeVisible();
 });
 
