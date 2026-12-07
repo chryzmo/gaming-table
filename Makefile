@@ -44,7 +44,7 @@ dev-server: ## Run the Go server on :8080 (API only; pair with dev-web; media if
 
 .PHONY: dev-livekit
 dev-livekit: env ## Run only LiveKit from Compose, for dev-server
-	GT_LIVEKIT_NODE_IP="$$(scripts/node-ip.sh)" docker compose up -d livekit
+	ip="$$(scripts/node-ip.sh)" && GT_LIVEKIT_NODE_IP="$$ip" docker compose up -d livekit
 
 .PHONY: dev-web
 dev-web: ## Run the Vite dev server on :5173 (proxies /api to :8080)
@@ -129,8 +129,8 @@ docker-build: ## Build the container image for the local platform
 	docker build --build-arg VERSION=$(VERSION) -t gaming-table:dev .
 
 .PHONY: up
-up: env ## Build and start the Compose stack (http://localhost:8080)
-	GT_VERSION=$(VERSION) GT_LIVEKIT_NODE_IP="$$(scripts/node-ip.sh)" docker compose up --build -d --wait
+up: env ## Build and start the Compose stack (local, or the remote install if enabled in .env)
+	ip="$$(scripts/node-ip.sh)" && GT_VERSION=$(VERSION) GT_LIVEKIT_NODE_IP="$$ip" docker compose up --build -d --wait
 
 .PHONY: down
 down: ## Stop the Compose stack (data volume is kept)

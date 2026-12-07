@@ -53,6 +53,9 @@ export default defineConfig({
   use: {
     baseURL,
     trace: 'retain-on-failure',
+    // For a local test of the remote install, whose certificate comes from
+    // Caddy's local CA (docs/REMOTE-INSTALL.md). Never set against real hosts.
+    ignoreHTTPSErrors: process.env.GT_E2E_IGNORE_HTTPS_ERRORS === '1',
   },
   projects: [
     {

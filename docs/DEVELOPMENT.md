@@ -71,8 +71,9 @@ run `make up` again.
 
 `make env` creates `.env` from `.env.example` if it is missing and generates
 the LiveKit API key and secret. It never prints the secret and never overwrites
-existing values. The stack is for local development and evaluation, not
-production. Browsers allow camera and microphone only in a secure context:
+existing values. The stack is for local development and evaluation. To
+run it on a server for players elsewhere, with HTTPS and TURN, see
+[REMOTE-INSTALL.md](REMOTE-INSTALL.md). Browsers allow camera and microphone only in a secure context:
 `localhost` qualifies, any other host needs HTTPS.
 
 On WSL2 with a Windows browser, the detected address is the WSL VM's, which
@@ -130,6 +131,7 @@ Set through environment variables (see `.env.example`):
 | `GT_COOKIE_SECURE` | `true` | Send cookies only over HTTPS. Set `false` only for plain-HTTP local use (`make dev-server`, `make run` and the local Compose stack do this). |
 | `GT_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
 | `GT_LOG_FORMAT` | `json` | `json` or `text` |
+| `GT_TRUSTED_PROXIES` | *(empty)* | Reverse proxies (IPs or CIDRs, comma-separated) whose `X-Forwarded-For` names the client, e.g. `127.0.0.1` |
 | `GT_LIVEKIT_URL` | *(empty: media off)* | LiveKit WebSocket URL for browsers, e.g. `wss://livekit.example.com` |
 | `GT_LIVEKIT_API_URL` | from `GT_LIVEKIT_URL` | LiveKit HTTP URL as reachable from the server, e.g. `http://livekit:7880` |
 | `GT_LIVEKIT_API_KEY` | *(empty)* | LiveKit API key (`make env` generates one) |

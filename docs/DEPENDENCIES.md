@@ -28,6 +28,7 @@ removing a direct dependency. Lockfiles (`go.sum`,
 | └ `tslib` | 0BSD | TypeScript runtime helpers |
 | `gcr.io/distroless/static-debian13` | Apache-2.0 plus Debian package licenses | Runtime base image |
 | `livekit/livekit-server` v1.13.11 (separate container) | Apache-2.0 | WebRTC media server (SFU) and TURN |
+| `caddy` 2.11.9 (separate container, remote install only) | Apache-2.0 | HTTPS with automatic Let's Encrypt certificates; reverse proxy |
 
 ## Development and build only (not shipped)
 

@@ -18,7 +18,7 @@ Prioritize real media connectivity early. Do not wait until M7 to discover NAT/T
 ## Approved MVP acceptance criteria
 All criteria below are mandatory and initially unverified. Record evidence (commit, test command/result, environment, date and known limitations) before checking each item.
 
-- [ ] A new administrator can deploy the application using the documented Docker Compose instructions. (Manual clean-host install.)
+- [ ] A new administrator can deploy the application using the documented Docker Compose instructions. (Manual clean-host install.) *Partial (M2 slice 4): remote install guide (`docs/REMOTE-INSTALL.md`) with HTTPS and TURN, verified on a development machine; clean-host install pending (M2 network test, M7).*
 - [x] A DM can create and manage multiple private campaigns. (E2E and isolation tests.) *Evidence: M1 below.*
 - [ ] Four guests can join using a shared invitation without creating accounts. (Multi-browser E2E.) *Partial (M1): joining, waiting room and admission demonstrated with four guest browsers. M2 slice 3: admitted guests join the voice/video call (multi-browser E2E with a real LiveKit, two guests).*
 - [ ] Five participants can maintain a four-hour voice and video session. (Real media soak test, record interruptions and recovery.)

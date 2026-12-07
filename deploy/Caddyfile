@@ -1,0 +1,26 @@
+# Caddy for the remote install (compose.remote.yaml). Obtains and renews a
+# Let's Encrypt certificate for GT_DOMAIN automatically, redirects HTTP to
+# HTTPS, and serves the app and LiveKit's signalling on the same domain.
+{
+	# Caddy shares the host's network: no admin API, which any local
+	# process could otherwise use to reconfigure it. Restart to apply changes.
+	admin off
+	# HTTP/1.1 and HTTP/2 only: HTTP/3 would need UDP 443 open too.
+	servers {
+		protocols h1 h2
+	}
+}
+
+{$GT_DOMAIN} {
+	header Strict-Transport-Security "max-age=31536000"
+
+	# LiveKit signalling (livekit-client connects to wss://GT_DOMAIN/rtc...).
+	handle /rtc* {
+		reverse_proxy 127.0.0.1:7880
+	}
+
+	handle {
+		encode zstd gzip
+		reverse_proxy 127.0.0.1:8080
+	}
+}

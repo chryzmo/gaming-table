@@ -196,9 +196,9 @@ func (h *Handler) RequireDM(next http.Handler) http.Handler {
 	})
 }
 
-// ClientAddr is the TCP peer address used for throttling. Forwarded headers
-// are not trusted; trusted-proxy support arrives with the production reverse
-// proxy (M7).
+// ClientAddr is the client address used for throttling: the TCP peer, or the
+// client named by a trusted reverse proxy (GT_TRUSTED_PROXIES; see
+// server.realClient, which rewrites RemoteAddr).
 func ClientAddr(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {

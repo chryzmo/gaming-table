@@ -234,15 +234,37 @@ route level.
 
 Decisions by the maintainer (2026-12-07):
 
-**D28. Remote test install in M2.** An optional HTTPS Compose profile (Caddy
-with automatic Let's Encrypt certificates) is added in M2. Real calls across
+**D28. Remote test install in M2.** Optional HTTPS for Compose (Caddy with
+automatic Let's Encrypt certificates) is added in M2. Real calls across
 networks need HTTPS, and connectivity problems should surface early.
 Production hardening (pinned digests, backups, the full guide) stays in M7.
+Implemented in slice 4 (guide: `docs/REMOTE-INSTALL.md`):
+- **Override file, not a profile:** `compose.remote.yaml`, enabled with
+  `COMPOSE_FILE=compose.yaml:compose.remote.yaml` in `.env`. A profile can only
+  add services; the remote install must also change the app's and LiveKit's
+  settings and ports.
+- **One domain:** Caddy serves the app and proxies LiveKit's signalling
+  (`/rtc*`), so operators need one DNS record and one certificate.
+- **Host networking for all services**, as LiveKit recommends. Through Docker's
+  port mapping, TURN-relayed media can't reach the media server. The app (8080)
+  and LiveKit's signalling and API (7880) bind to loopback; only 80, 443, 7881,
+  3478/UDP and 50000-50100/UDP are public. Caddy's admin API is off, because on
+  the host network any local process could use it.
+- **`GT_LIVEKIT_NODE_IP` must be the public IPv4 address**, set by the operator.
+  `make up` refuses to guess it for a remote install: cloud servers often have
+  only a private address on their interface.
+- **Caddy** `caddy:2.11.9` (Apache-2.0), with HSTS, HTTP/1.1 and HTTP/2 only (no
+  UDP 443), read-only root filesystem and only `NET_BIND_SERVICE`.
 
 **D29. TURN for M2: UDP TURN plus WebRTC over TCP 7881.** This resolves D17's open
 question for now. TURN over TLS on 443, for very restrictive networks, needs a
 layer-4 proxy (a custom Caddy build) or a separate hostname and certificate. It
-is deferred to M7 and decided with real-network results.
+is deferred to M7 and decided with real-network results. Implemented in
+slice 4 with LiveKit's built-in TURN server on UDP 3478, which also answers STUN
+(D35). Its credentials are short-lived and issued with each LiveKit join, and
+it refuses to relay to private addresses. TURN-only relaying is therefore
+verified on a server with a public address (`docs/M2-NETWORK-TEST.md`), not on
+a development machine.
 
 **D30. LiveKit integration with the standard library only.**
 - **Approach:** LiveKit's Go SDK would pull in a large WebRTC dependency tree.
@@ -370,6 +392,16 @@ clash with the development stack, so LiveKit's webhooks reach the test server.
 Without Docker the voice/video tests are skipped locally; CI requires them.
 Chromium's fake camera supplies video, and its fake microphone loops a
 generated steady tone (the default beeps are too short for speaker detection).
+
+**D37. Trusted reverse proxies (brought forward from M7).** Behind Caddy, every
+request comes from the proxy, so per-client throttling (sign-in, invitation
+guessing, new guests) would become global: one attacker could lock everyone
+out. `GT_TRUSTED_PROXIES` (IP addresses or CIDR prefixes, empty by default)
+names proxies whose `X-Forwarded-For` is believed. Only requests whose TCP peer
+is trusted are rewritten. The header is read from the right, skipping trusted
+proxies, and the first other address is the client; entries further left are
+client-supplied and ignored. A malformed entry keeps the proxy's address. The
+remote install sets `127.0.0.1` (Caddy on the same host).
 
 ## Open questions for the maintainer
 

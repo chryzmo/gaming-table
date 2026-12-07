@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
@@ -27,6 +28,9 @@ type Config struct {
 	// CookieSecure marks cookies Secure (HTTPS only). It must be true in any
 	// deployment served over HTTPS; disable only for plain-HTTP local use.
 	CookieSecure bool
+	// TrustedProxies are the reverse proxies whose X-Forwarded-For header
+	// names the real client (for throttling). Empty: trust no header.
+	TrustedProxies []netip.Prefix
 	// LiveKit configures voice and video. The zero value disables media.
 	LiveKit LiveKit
 }
@@ -84,12 +88,44 @@ func Load(getenv func(string) string) (Config, error) {
 	if cfg.LogFormat != "json" && cfg.LogFormat != "text" {
 		errs = append(errs, fmt.Errorf("GT_LOG_FORMAT: must be \"json\" or \"text\", got %q", cfg.LogFormat))
 	}
+	proxies, err := parseTrustedProxies(getenv("GT_TRUSTED_PROXIES"))
+	if err != nil {
+		errs = append(errs, err)
+	}
+	cfg.TrustedProxies = proxies
 	lk, err := loadLiveKit(getenv)
 	if err != nil {
 		errs = append(errs, err)
 	}
 	cfg.LiveKit = lk
 	return cfg, errors.Join(errs...)
+}
+
+// parseTrustedProxies reads a comma-separated list of IP addresses and CIDR
+// prefixes.
+func parseTrustedProxies(v string) ([]netip.Prefix, error) {
+	var out []netip.Prefix
+	for _, item := range strings.Split(v, ",") {
+		item = strings.TrimSpace(item)
+		if item == "" {
+			continue
+		}
+		if strings.Contains(item, "/") {
+			p, err := netip.ParsePrefix(item)
+			if err != nil {
+				return nil, fmt.Errorf("GT_TRUSTED_PROXIES: %q is not an IP address or CIDR prefix", item)
+			}
+			out = append(out, p.Masked())
+			continue
+		}
+		a, err := netip.ParseAddr(item)
+		if err != nil {
+			return nil, fmt.Errorf("GT_TRUSTED_PROXIES: %q is not an IP address or CIDR prefix", item)
+		}
+		a = a.Unmap()
+		out = append(out, netip.PrefixFrom(a, a.BitLen()))
+	}
+	return out, nil
 }
 
 func loadLiveKit(getenv func(string) string) (LiveKit, error) {
