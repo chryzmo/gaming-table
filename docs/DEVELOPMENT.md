@@ -195,6 +195,13 @@ the hook tests, and Go, frontend and E2E jobs on every push to `main` and
 every pull request. It also builds the image for
 `linux/amd64` and `linux/arm64` (without pushing) and runs a Compose smoke test.
 
+### Fake camera and microphone in end-to-end tests
+
+Playwright starts Chromium with `--use-fake-ui-for-media-stream` and
+`--use-fake-device-for-media-stream`. Permission prompts are granted
+automatically, the camera shows a test pattern and the microphone beeps. Every
+browser context in a test gets these devices.
+
 ### End-to-end tests against a Compose stack
 
 Set `GT_E2E_BASE_URL` to run the Playwright suite against an installation that

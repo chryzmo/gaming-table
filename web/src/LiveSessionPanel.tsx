@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 import { ApiError, getCampaign } from './api.ts';
 import { ConfirmDialog } from './ConfirmDialog.tsx';
+import { DeviceCheck } from './DeviceCheck.tsx';
 import { LiveCommandError, useLiveSession, type LiveCommand } from './live.ts';
 
 function formatTime(iso: string | null): string {
@@ -91,6 +92,7 @@ export function LiveSessionPanel({ campaignId }: { campaignId: string }) {
             {error}
           </p>
         )}
+        {!live && <DeviceCheck />}
         <h3>
           {live ? 'In the session' : 'Waiting room'} ({state.participants.length})
         </h3>
