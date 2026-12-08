@@ -87,6 +87,9 @@ function CampaignDetails({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  // Players connected right now (from the live session), so the Players
+  // panel can pick up newcomers without a reload.
+  const [connectedGuests, setConnectedGuests] = useState<string[]>([]);
   const deleteButtonRef = useRef<HTMLButtonElement>(null);
 
   async function handleRename(event: SubmitEvent<HTMLFormElement>) {
@@ -156,9 +159,9 @@ function CampaignDetails({
           {error}
         </p>
       )}
-      <LiveSessionPanel campaignId={campaign.id} />
+      <LiveSessionPanel campaignId={campaign.id} onConnectedGuests={setConnectedGuests} />
       <InvitationPanel campaignId={campaign.id} />
-      <PlayersPanel campaignId={campaign.id} />
+      <PlayersPanel campaignId={campaign.id} connectedGuestIds={connectedGuests} />
       <div className="danger-zone">
         <button
           ref={deleteButtonRef}

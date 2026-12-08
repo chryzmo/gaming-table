@@ -55,6 +55,10 @@ test('guests wait until the DM starts, late arrivals go straight in, removal is 
   await expect(pike.page.getByText('You’re in the session, Pike.')).toBeVisible();
   await expect(grog.page.getByRole('list', { name: 'Players here' })).toContainText('Pike');
   await expect(live.getByRole('heading', { name: 'In the session (2)' })).toBeVisible();
+  // The DM's Players panel picks up both newcomers without a reload.
+  const players = page.getByRole('list', { name: 'Players', exact: true });
+  await expect(players).toContainText('Grog');
+  await expect(players).toContainText('Pike');
 
   // A DM reload (temporary disconnection) does not end the session.
   await page.reload();
