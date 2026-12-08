@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppRoutes } from './App.tsx';
+import type { Token } from './api.ts';
 import { closeRemoved, parseSnapshot, type LiveState } from './live.ts';
 import { SessionProvider } from './session.tsx';
 
@@ -123,7 +124,12 @@ describe('parseSnapshot', () => {
     const good = snapshot({ you: guestYou(false) });
     expect(parseSnapshot(good)?.state.you.displayName).toBe('Grog');
     expect(parseSnapshot({ ...good, protocol: 1 })).toBeNull();
-    const scene = { id: 's1', name: 'Mill', map: { assetId: 'a1', width: 300, height: 200 } };
+    const scene = {
+      id: 's1',
+      name: 'Mill',
+      map: { assetId: 'a1', width: 300, height: 200 },
+      tokens: [],
+    };
     expect(parseSnapshot({ ...good, state: { ...good.state, scene } })?.state.scene).toEqual(scene);
     for (const bad of [{}, { ...scene, map: { assetId: 'a1', width: 0, height: 200 } }, 'x']) {
       expect(parseSnapshot({ ...good, state: { ...good.state, scene: bad } })).toBeNull();
@@ -335,7 +341,12 @@ describe('DM live session panel', () => {
 });
 
 describe('battle map', () => {
-  const scene = { id: 's1', name: 'Old Mill', map: { assetId: 'a1', width: 300, height: 200 } };
+  const scene = {
+    id: 's1',
+    name: 'Old Mill',
+    map: { assetId: 'a1', width: 300, height: 200 },
+    tokens: [] as Token[],
+  };
   const liveGuest = (sharedScene: typeof scene | null) =>
     snapshot({
       you: guestYou(true),
@@ -396,6 +407,7 @@ describe('battle map', () => {
           updatedAt: '2026-12-07T00:00:00Z',
         }),
       'GET /api/campaigns/c1/scenes': () => Response.json({ scenes }),
+      'GET /api/campaigns/c1/scenes/s1/tokens': () => Response.json({ tokens: [] }),
       'POST /api/campaigns/c1/scenes': () => {
         scenes = [scene];
         return Response.json(scene, { status: 201 });
@@ -449,5 +461,128 @@ describe('battle map', () => {
 
     await user.click(screen.getByRole('button', { name: 'Stop showing' }));
     expect(latest().lastCommand().type).toBe('stopSharing');
+  });
+
+  it('lets players move visible tokens with the keyboard, sending only the final position', async () => {
+    mockServer({
+      'GET /api/auth/session': () => Response.json({ dm: null }),
+      'GET /api/play/c1/session': () => Response.json({ campaign: ref, guest: grog }),
+    });
+    const user = userEvent.setup();
+    renderAt('/play/c1');
+    await waitFor(() => {
+      expect(FakeSocket.instances).toHaveLength(1);
+    });
+    latest().open();
+    const wolf = {
+      id: 't1',
+      label: 'Dire Wolf',
+      color: 'gray' as const,
+      assetId: null,
+      x: 100,
+      y: 50,
+      size: 20,
+      hidden: false,
+    };
+    latest().receive(liveGuest({ ...scene, tokens: [wolf] }));
+    const token = screen.getByRole('button', { name: 'Dire Wolf' });
+    expect(token).toHaveTextContent('DW');
+    token.focus();
+    const sentBefore = latest().sent.length;
+    await user.keyboard('{ArrowRight}{ArrowRight}{ArrowDown}');
+    // Held keys coalesce: nothing is sent until the keys stop.
+    expect(latest().sent.length).toBe(sentBefore);
+    await waitFor(() => {
+      expect(latest().lastCommand()).toMatchObject({
+        type: 'moveToken',
+        tokenId: 't1',
+        x: 120,
+        y: 60,
+      });
+    });
+    expect(latest().sent.length).toBe(sentBefore + 1);
+    // The server's state wins.
+    latest().receive(liveGuest({ ...scene, tokens: [{ ...wolf, x: 120, y: 60 }] }));
+    latest().receive({ type: 'result', requestId: latest().lastCommand().requestId });
+    expect(token.closest('li')).toHaveStyle({ left: '110px', top: '50px' });
+  });
+
+  it('lets the DM add a token and hide it from players', async () => {
+    const mill = { ...scene, tokens: undefined };
+    let tokens: unknown[] = [];
+    const fetchSpy = mockServer({
+      'GET /api/auth/session': () => Response.json({ dm: { id: 'dm1', username: 'alice' } }),
+      'GET /api/campaigns/c1': () =>
+        Response.json({
+          ...ref,
+          createdAt: '2026-12-07T00:00:00Z',
+          updatedAt: '2026-12-07T00:00:00Z',
+        }),
+      'GET /api/campaigns/c1/scenes': () => Response.json({ scenes: [mill] }),
+      'GET /api/campaigns/c1/scenes/s1/tokens': () => Response.json({ tokens }),
+      'GET /api/assets': () =>
+        Response.json({
+          assets: [],
+          usage: { bytes: 0, quotaBytes: 1 << 30, count: 0, maxCount: 2000 },
+          maxUploadBytes: 20 << 20,
+          maxDimension: 8192,
+        }),
+      'POST /api/campaigns/c1/scenes/s1/tokens': () => {
+        tokens = [
+          {
+            id: 't1',
+            label: 'Goblin',
+            color: 'green',
+            assetId: null,
+            x: 150,
+            y: 100,
+            size: 10,
+            hidden: false,
+          },
+        ];
+        return Response.json(tokens[0], { status: 201 });
+      },
+      'PATCH /api/campaigns/c1/scenes/s1/tokens/t1': () => {
+        tokens = [{ ...(tokens[0] as object), hidden: true }];
+        return Response.json(tokens[0]);
+      },
+    });
+    const user = userEvent.setup();
+    renderAt('/campaigns/c1/table');
+    await waitFor(() => {
+      expect(FakeSocket.instances).toHaveLength(1);
+    });
+    latest().open();
+    latest().receive(snapshot({ you: { role: 'dm', admitted: true }, dmConnected: true }));
+    await user.click(await screen.findByRole('button', { name: 'Map' }));
+    await user.click(await screen.findByRole('button', { name: 'Add token' }));
+    const dialog = screen.getByRole('dialog', { name: 'Add token' });
+    await user.type(within(dialog).getByLabelText('Name'), 'Goblin');
+    await user.click(within(dialog).getByRole('radio', { name: 'Green' }));
+    await user.click(within(dialog).getByRole('radio', { name: 'Small' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Add token' }));
+
+    const post = fetchSpy.mock.calls.find(([, init]) => init?.method === 'POST');
+    // Centre of the map (no layout in tests); small = 3% of the shorter side.
+    expect(JSON.parse(post?.[1]?.body as string)).toEqual({
+      label: 'Goblin',
+      color: 'green',
+      hidden: false,
+      size: 6,
+      x: 150,
+      y: 100,
+    });
+    // The new token is selected, ready to edit.
+    // (No layout in tests, so the map surface stays transparent.)
+    expect(
+      await screen.findByRole('button', { name: 'Goblin', pressed: true }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Hide from players' }));
+    const patch = fetchSpy.mock.calls.find(([, init]) => init?.method === 'PATCH');
+    expect(patch?.[1]?.body).toBe(JSON.stringify({ hidden: true }));
+    expect(
+      await screen.findByRole('button', { name: 'Goblin (hidden from players)' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reveal to players' })).toBeVisible();
   });
 });

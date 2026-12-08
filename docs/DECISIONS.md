@@ -507,6 +507,35 @@ delete); a library image cannot be deleted while a scene uses it.
   so the short global lock is acceptable; revisit if token moves (slice 3)
   make the lock busy.
 
+**D42. Tokens.** A token belongs to a scene and is stored in map pixels:
+centre (`x`, `y`) and diameter (`size`). It shows a coloured disc with its
+label's initials (eight named colours), or an image from the DM's library.
+No grid, rotation or ownership (PRODUCT).
+
+- **Limits.** Label 1–32 characters; centre on the map, edges included; size
+  from 4 pixels to the map's longer side; 200 tokens per scene. The client
+  offers Small, Medium, Large and Huge as 3, 5, 8 and 12% of the map's
+  shorter side, and places new tokens at the centre of the DM's view.
+- **Who changes what.** The DM adds, edits (label, colour, size, hidden) and
+  removes tokens over REST, on any scene; edits to the shared scene reach
+  everyone. Moving is a WebSocket command (`moveToken`) for anyone admitted:
+  guests may move any visible token, the DM any token. The DM moves tokens on
+  unshared scenes over REST.
+- **Synchronisation.** Only the final position is sent, when a drag ends; a
+  keyboard move is sent 400 ms after the last arrow key, so holding a key stays
+  within the message rate. The hub validates, stores, then broadcasts; moves
+  are applied in arrival order and the last accepted wins, with no per-token
+  revision (concurrent drags of one token are rare and harmless). The mover
+  keeps its local position until the reply arrives, then shows the server's.
+- **Hidden tokens** are filtered from guests' snapshots entirely (no IDs or
+  labels), and guests may fetch only visible tokens' images. Revealing a
+  token sends it; hiding it removes it, though a guest who already saw it
+  may remember it.
+- **Images** used by tokens cannot be deleted from the library.
+- **Accessibility.** Tokens are buttons named by their label (hidden ones say
+  so, for the DM); arrow keys move a focused token (Shift for larger steps),
+  Enter selects it for the DM's tools.
+
 ## Notes for future managed hosting
 
 Recorded 2026-12-08 at the maintainer's request; not scheduled. ARCHITECTURE

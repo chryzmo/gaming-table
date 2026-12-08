@@ -511,3 +511,120 @@ export function campaignAssetFileURL(campaignId: string, assetId: string): strin
 }
 
 export const maxSceneNameChars = 80;
+
+// ---------- Tokens ----------
+
+export const tokenColors = [
+  'red',
+  'orange',
+  'yellow',
+  'green',
+  'teal',
+  'blue',
+  'purple',
+  'gray',
+] as const;
+export type TokenColor = (typeof tokenColors)[number];
+export const maxTokenLabelChars = 32;
+/** Smallest token diameter in map pixels (server limit). */
+export const minTokenSize = 4;
+
+/** A piece on a scene: (x, y) is its centre and size its diameter, in map pixels. */
+export interface Token {
+  id: string;
+  label: string;
+  color: TokenColor;
+  assetId: string | null;
+  x: number;
+  y: number;
+  size: number;
+  hidden: boolean;
+}
+
+function isTokenColor(v: unknown): v is TokenColor {
+  return typeof v === 'string' && (tokenColors as readonly string[]).includes(v);
+}
+
+export function parseToken(v: unknown): Token | null {
+  if (
+    isRecord(v) &&
+    typeof v.id === 'string' &&
+    typeof v.label === 'string' &&
+    (v.assetId === null || typeof v.assetId === 'string') &&
+    typeof v.x === 'number' &&
+    typeof v.y === 'number' &&
+    typeof v.size === 'number' &&
+    typeof v.hidden === 'boolean'
+  ) {
+    return {
+      id: v.id,
+      label: v.label,
+      // An unknown colour from a newer server shows as gray.
+      color: isTokenColor(v.color) ? v.color : 'gray',
+      assetId: v.assetId,
+      x: v.x,
+      y: v.y,
+      size: v.size,
+      hidden: v.hidden,
+    };
+  }
+  return null;
+}
+
+function mustToken(v: unknown): Token {
+  const t = parseToken(v);
+  if (!t) throw new ApiError(0, 'invalid_response', 'unexpected response from server');
+  return t;
+}
+
+const tokensPath = (campaignId: string, sceneId: string) =>
+  `${scenesPath(campaignId)}/${encodeURIComponent(sceneId)}/tokens`;
+
+export async function listTokens(campaignId: string, sceneId: string): Promise<Token[]> {
+  const body = await apiRequest('GET', tokensPath(campaignId, sceneId));
+  if (isRecord(body) && Array.isArray(body.tokens)) return body.tokens.map(mustToken);
+  throw new ApiError(0, 'invalid_response', 'unexpected response from server');
+}
+
+export interface NewToken {
+  label: string;
+  color: TokenColor;
+  assetId?: string;
+  x: number;
+  y: number;
+  size: number;
+  hidden?: boolean;
+}
+
+export async function createToken(
+  campaignId: string,
+  sceneId: string,
+  token: NewToken,
+): Promise<Token> {
+  return mustToken(await apiRequest('POST', tokensPath(campaignId, sceneId), token));
+}
+
+export type TokenChange = Partial<Pick<Token, 'label' | 'color' | 'x' | 'y' | 'size' | 'hidden'>>;
+
+export async function updateToken(
+  campaignId: string,
+  sceneId: string,
+  tokenId: string,
+  change: TokenChange,
+): Promise<Token> {
+  return mustToken(
+    await apiRequest(
+      'PATCH',
+      `${tokensPath(campaignId, sceneId)}/${encodeURIComponent(tokenId)}`,
+      change,
+    ),
+  );
+}
+
+export async function deleteToken(
+  campaignId: string,
+  sceneId: string,
+  tokenId: string,
+): Promise<void> {
+  await apiRequest('DELETE', `${tokensPath(campaignId, sceneId)}/${encodeURIComponent(tokenId)}`);
+}

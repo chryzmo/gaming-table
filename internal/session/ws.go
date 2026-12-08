@@ -42,11 +42,10 @@ type Handler struct {
 	auth      *auth.Handler
 	campaigns *campaign.Store
 	guests    *guest.Handler
-	scenes    *tabletop.Store
 }
 
-// UseScenes enables scene sharing. Call before serving.
-func (h *Handler) UseScenes(s *tabletop.Store) { h.scenes = s }
+// UseScenes enables scenes and tokens. Call before serving.
+func (h *Handler) UseScenes(s *tabletop.Store) { h.hub.UseScenes(s) }
 
 // NewHandler returns the WebSocket endpoint.
 func NewHandler(hub *Hub, logger *slog.Logger, authH *auth.Handler, campaigns *campaign.Store, guests *guest.Handler) *Handler {
@@ -237,10 +236,34 @@ func (h *Handler) handle(ctx context.Context, c *client, typ websocket.MessageTy
 	if (cmd.SceneID != "") != (cmd.Type == CmdShareScene) {
 		return fail("invalid_message", "sceneId is required by shareScene and not allowed otherwise")
 	}
+	isMove := cmd.Type == CmdMoveToken
+	if (cmd.TokenID != "") != isMove || (cmd.X != nil) != isMove || (cmd.Y != nil) != isMove {
+		return fail("invalid_message", "tokenId, x and y are required by moveToken and not allowed otherwise")
+	}
 
 	switch cmd.Type {
 	case CmdGetSnapshot:
 		h.hub.resend(c)
+	case CmdMoveToken:
+		// Anyone admitted may move a visible token; authorization is
+		// rechecked as for every mutation.
+		if err := recheck(ctx); errors.Is(err, errNotAllowed) {
+			h.reply(c, ErrorMessage{Type: MsgError, RequestID: cmd.RequestID, Code: "unauthorized", Message: "you are no longer in this game"})
+			c.close(CloseUnauthorized, "not authorized")
+			return false
+		} else if err != nil {
+			h.logger.Error("recheck live authorization", "error", err)
+			return fail("internal", "internal server error")
+		}
+		switch err := h.hub.moveToken(ctx, c, cmd.TokenID, *cmd.X, *cmd.Y); {
+		case errors.Is(err, errNoSuchToken):
+			return fail("not_found", "token not found")
+		case errors.Is(err, errBadPosition):
+			return fail("invalid_position", "tokens must stay on the map")
+		case err != nil:
+			h.logger.Error("move token", "error", err)
+			return fail("internal", "internal server error")
+		}
 	case CmdStartSession, CmdEndSession, CmdShareScene, CmdStopSharing:
 		if c.role != RoleDM {
 			return fail("forbidden", "only the game master can do that")
@@ -263,10 +286,7 @@ func (h *Handler) handle(ctx context.Context, c *client, typ websocket.MessageTy
 		case CmdStopSharing:
 			h.hub.stopSharing(c.campaignID)
 		case CmdShareScene:
-			if h.scenes == nil {
-				return fail("internal", "internal server error")
-			}
-			err := h.hub.shareScene(ctx, c.campaignID, cmd.SceneID, h.scenes.Get)
+			err := h.hub.shareScene(ctx, c.campaignID, cmd.SceneID)
 			if errors.Is(err, tabletop.ErrNotFound) {
 				return fail("not_found", "scene not found")
 			} else if err != nil {

@@ -45,8 +45,8 @@ var (
 	ErrInvalidKind  = errors.New("asset kind must be map, token or image")
 	ErrTooManyBytes = errors.New("file is larger than the upload limit")
 	ErrQuota        = errors.New("not enough storage space left")
-	// ErrInUse means a scene still shows the image.
-	ErrInUse        = errors.New("a scene uses this image; delete the scene first")
+	// ErrInUse means a scene or token still shows the image.
+	ErrInUse        = errors.New("a scene or token uses this image; remove it first")
 	ErrLimitReached = fmt.Errorf("a DM can have at most %d images", MaxAssetsPerDM)
 )
 
@@ -309,10 +309,11 @@ func (s *Store) Update(ctx context.Context, dmID, id, kind, name string) (Asset,
 	return s.Get(ctx, dmID, id)
 }
 
-// Delete removes an asset and its file, unless a scene uses it.
+// Delete removes an asset and its file, unless a scene or token uses it.
 func (s *Store) Delete(ctx context.Context, dmID, id string) error {
 	res, err := s.db.ExecContext(ctx, `DELETE FROM assets WHERE id = ? AND dm_id = ?
-		AND NOT EXISTS (SELECT 1 FROM scenes WHERE asset_id = assets.id)`, id, dmID)
+		AND NOT EXISTS (SELECT 1 FROM scenes WHERE asset_id = assets.id)
+		AND NOT EXISTS (SELECT 1 FROM tokens WHERE asset_id = assets.id)`, id, dmID)
 	if err != nil {
 		return fmt.Errorf("delete asset: %w", err)
 	}

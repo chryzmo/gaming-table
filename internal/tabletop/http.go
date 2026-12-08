@@ -17,7 +17,7 @@ type Handler struct {
 	logger    *slog.Logger
 	requireDM func(http.Handler) http.Handler
 	onDeleted []func(campaignID, sceneID string)
-	onChanged []func(campaignID string, sc Scene)
+	onChanged []func(campaignID, sceneID string)
 }
 
 // NewHandler returns the scene API. requireDM must reject requests without a
@@ -32,8 +32,10 @@ func (h *Handler) OnDeleted(fn func(campaignID, sceneID string)) {
 	h.onDeleted = append(h.onDeleted, fn)
 }
 
-// OnChanged registers fn to run after a scene is renamed. Call before serving.
-func (h *Handler) OnChanged(fn func(campaignID string, sc Scene)) {
+// OnChanged registers fn to run after a scene or its tokens change (rename;
+// token added, edited or removed), e.g. to update a shared scene. Call before
+// serving.
+func (h *Handler) OnChanged(fn func(campaignID, sceneID string)) {
 	h.onChanged = append(h.onChanged, fn)
 }
 
@@ -53,6 +55,92 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	route("POST /api/campaigns/{id}/scenes", h.create)
 	route("PATCH /api/campaigns/{id}/scenes/{sceneId}", h.rename)
 	route("DELETE /api/campaigns/{id}/scenes/{sceneId}", h.delete)
+	route("GET /api/campaigns/{id}/scenes/{sceneId}/tokens", h.listTokens)
+	route("POST /api/campaigns/{id}/scenes/{sceneId}/tokens", h.createToken)
+	route("PATCH /api/campaigns/{id}/scenes/{sceneId}/tokens/{tokenId}", h.updateToken)
+	route("DELETE /api/campaigns/{id}/scenes/{sceneId}/tokens/{tokenId}", h.deleteToken)
+}
+
+// TokenListResponse is the body of GET .../tokens.
+type TokenListResponse struct {
+	Tokens []Token `json:"tokens"`
+}
+
+// CreateTokenRequest is the body of POST .../tokens.
+type CreateTokenRequest struct {
+	Label   string  `json:"label"`
+	Color   string  `json:"color"`
+	AssetID string  `json:"assetId"`
+	X       float64 `json:"x"`
+	Y       float64 `json:"y"`
+	Size    float64 `json:"size"`
+	Hidden  bool    `json:"hidden"`
+}
+
+// UpdateTokenRequest is the body of PATCH .../tokens/{tokenId}; omitted
+// fields are unchanged.
+type UpdateTokenRequest struct {
+	Label  *string  `json:"label"`
+	Color  *string  `json:"color"`
+	X      *float64 `json:"x"`
+	Y      *float64 `json:"y"`
+	Size   *float64 `json:"size"`
+	Hidden *bool    `json:"hidden"`
+}
+
+func (h *Handler) changed(campaignID, sceneID string) {
+	for _, fn := range h.onChanged {
+		fn(campaignID, sceneID)
+	}
+}
+
+func (h *Handler) listTokens(w http.ResponseWriter, r *http.Request, dm auth.Account) {
+	tokens, err := h.store.ListTokens(r.Context(), dm.ID, r.PathValue("id"), r.PathValue("sceneId"))
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpapi.WriteJSON(w, http.StatusOK, TokenListResponse{Tokens: tokens})
+}
+
+func (h *Handler) createToken(w http.ResponseWriter, r *http.Request, dm auth.Account) {
+	var req CreateTokenRequest
+	if !httpapi.DecodeJSON(w, r, &req) {
+		return
+	}
+	campaignID, sceneID := r.PathValue("id"), r.PathValue("sceneId")
+	t, err := h.store.CreateToken(r.Context(), dm.ID, campaignID, sceneID, NewToken(req))
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	h.changed(campaignID, sceneID)
+	httpapi.WriteJSON(w, http.StatusCreated, t)
+}
+
+func (h *Handler) updateToken(w http.ResponseWriter, r *http.Request, dm auth.Account) {
+	var req UpdateTokenRequest
+	if !httpapi.DecodeJSON(w, r, &req) {
+		return
+	}
+	campaignID, sceneID := r.PathValue("id"), r.PathValue("sceneId")
+	t, err := h.store.UpdateToken(r.Context(), dm.ID, campaignID, sceneID, r.PathValue("tokenId"), TokenChange(req))
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	h.changed(campaignID, sceneID)
+	httpapi.WriteJSON(w, http.StatusOK, t)
+}
+
+func (h *Handler) deleteToken(w http.ResponseWriter, r *http.Request, dm auth.Account) {
+	campaignID, sceneID := r.PathValue("id"), r.PathValue("sceneId")
+	if err := h.store.DeleteToken(r.Context(), dm.ID, campaignID, sceneID, r.PathValue("tokenId")); err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	h.changed(campaignID, sceneID)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // ListResponse is the body of GET /api/campaigns/{id}/scenes.
@@ -106,7 +194,7 @@ func (h *Handler) rename(w http.ResponseWriter, r *http.Request, dm auth.Account
 		return
 	}
 	for _, fn := range h.onChanged {
-		fn(campaignID, sc)
+		fn(campaignID, sc.ID)
 	}
 	httpapi.WriteJSON(w, http.StatusOK, sc)
 }
@@ -126,13 +214,19 @@ func (h *Handler) delete(w http.ResponseWriter, r *http.Request, dm auth.Account
 
 func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
-	case errors.Is(err, ErrNotFound), errors.Is(err, campaign.ErrNotFound):
+	case errors.Is(err, ErrNotFound), errors.Is(err, campaign.ErrNotFound), errors.Is(err, ErrTokenNotFound):
 		httpapi.NotFound(w)
 	case errors.Is(err, ErrAssetNotFound):
 		httpapi.WriteError(w, http.StatusUnprocessableEntity, "invalid_asset", err.Error())
 	case errors.Is(err, campaign.ErrInvalidName):
 		httpapi.WriteError(w, http.StatusUnprocessableEntity, "invalid_name", "scene name must be 1-80 characters without control characters")
-	case errors.Is(err, ErrLimitReached):
+	case errors.Is(err, ErrInvalidLabel):
+		httpapi.WriteError(w, http.StatusUnprocessableEntity, "invalid_label", err.Error())
+	case errors.Is(err, ErrInvalidColor):
+		httpapi.WriteError(w, http.StatusUnprocessableEntity, "invalid_color", err.Error())
+	case errors.Is(err, ErrInvalidPlacement):
+		httpapi.WriteError(w, http.StatusUnprocessableEntity, "invalid_placement", err.Error())
+	case errors.Is(err, ErrLimitReached), errors.Is(err, ErrTooManyTokens):
 		httpapi.WriteError(w, http.StatusConflict, "limit_reached", err.Error())
 	default:
 		h.logger.ErrorContext(r.Context(), "scene request failed", "error", err)

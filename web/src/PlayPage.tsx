@@ -64,7 +64,7 @@ function LiveGuestView({ session }: { session: GuestSession }) {
     () => fetchGuestSession(campaignId).then((s) => s !== null),
     [campaignId],
   );
-  const { status, state } = useLiveSession(campaignId, checkAccess);
+  const { status, state, send } = useLiveSession(campaignId, checkAccess);
   const live = state?.session.live ?? false;
   // Remember a live -> not live transition to explain why the guest is back
   // in the waiting room (state adjusted during render, not in an effect).
@@ -204,6 +204,7 @@ function LiveGuestView({ session }: { session: GuestSession }) {
                 <SharedMapPanel
                   campaignId={campaignId}
                   scene={scene}
+                  onMove={(tokenId, x, y) => send('moveToken', { tokenId, x, y })}
                   onClose={() => {
                     setMapOpen(false);
                     requestAnimationFrame(() => mapButtonRef.current?.focus());

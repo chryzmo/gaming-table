@@ -317,7 +317,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          description: A scene uses the image; delete the scene first (`asset_in_use`).
+          description: A scene or token uses the image; remove it first (`asset_in_use`).
           content:
             application/json:
               schema:
@@ -602,6 +602,174 @@ paths:
           $ref: '#/components/responses/CrossOrigin'
         '404':
           $ref: '#/components/responses/NotFound'
+  /api/campaigns/{id}/scenes/{sceneId}/tokens:
+    parameters:
+      - $ref: '#/components/parameters/CampaignID'
+      - name: sceneId
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: listTokens
+      summary: List a scene's tokens in drawing order
+      responses:
+        '200':
+          description: The tokens, hidden ones included.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [tokens]
+                additionalProperties: false
+                properties:
+                  tokens:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Token'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      operationId: createToken
+      summary: Add a token to a scene
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [label, color, x, y, size]
+              additionalProperties: false
+              properties:
+                label:
+                  type: string
+                  maxLength: 32
+                color:
+                  $ref: '#/components/schemas/TokenColor'
+                assetId:
+                  type: string
+                  description: An image in the DM's library to show instead of the coloured disc.
+                x:
+                  type: number
+                y:
+                  type: number
+                size:
+                  type: number
+                hidden:
+                  type: boolean
+                  default: false
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Token'
+        '409':
+          description: The scene has 200 tokens (`limit_reached`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/CrossOrigin'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          description: |
+            Invalid label (`invalid_label`) or colour (`invalid_color`); the
+            centre off the map or the size outside 4 px to the map's longer
+            side (`invalid_placement`); an image not in the DM's library
+            (`invalid_asset`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/campaigns/{id}/scenes/{sceneId}/tokens/{tokenId}:
+    parameters:
+      - $ref: '#/components/parameters/CampaignID'
+      - name: sceneId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: tokenId
+        in: path
+        required: true
+        schema:
+          type: string
+    patch:
+      operationId: updateToken
+      summary: Edit a token; omitted fields are unchanged
+      description: Players move tokens over the WebSocket (`moveToken`); this is the DM's edit.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                label:
+                  type: string
+                  maxLength: 32
+                color:
+                  $ref: '#/components/schemas/TokenColor'
+                x:
+                  type: number
+                y:
+                  type: number
+                size:
+                  type: number
+                hidden:
+                  type: boolean
+      responses:
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Token'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/CrossOrigin'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          description: |
+            Invalid label (`invalid_label`) or colour (`invalid_color`); the
+            centre off the map or the size outside 4 px to the map's longer
+            side (`invalid_placement`); an image not in the DM's library
+            (`invalid_asset`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    delete:
+      operationId: deleteToken
+      summary: Remove a token
+      responses:
+        '204':
+          description: Removed.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/CrossOrigin'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /api/campaigns/{id}/assets/{assetId}/file:
     parameters:
       - $ref: '#/components/parameters/CampaignID'
@@ -617,7 +785,8 @@ paths:
         The DM who owns the campaign may download any of their images. A
         guest may download only the map of the scene shared in the live
         session, while it is shared; anything else is 404 whether or not it
-        exists. Headers as for `/api/assets/{id}/file`.
+        exists. Guests may also download the images of the shared scene's
+        visible tokens. Headers as for `/api/assets/{id}/file`.
       security:
         - dmSession: []
         - guestSession: []
@@ -1079,6 +1248,33 @@ components:
         updatedAt:
           type: string
           format: date-time
+    TokenColor:
+      type: string
+      enum: [red, orange, yellow, green, teal, blue, purple, gray]
+    Token:
+      type: object
+      required: [id, label, color, assetId, x, y, size, hidden]
+      additionalProperties: false
+      description: |
+        A piece on a scene. `x` and `y` are its centre and `size` its
+        diameter, in pixels of the scene's map image.
+      properties:
+        id:
+          type: string
+        label:
+          type: string
+        color:
+          $ref: '#/components/schemas/TokenColor'
+        assetId:
+          type: [string, 'null']
+        x:
+          type: number
+        y:
+          type: number
+        size:
+          type: number
+        hidden:
+          type: boolean
     Campaign:
       type: object
       required: [id, name, createdAt, updatedAt]

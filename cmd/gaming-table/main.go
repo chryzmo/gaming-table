@@ -131,7 +131,7 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, ready ch
 	sceneAPI := tabletop.NewHandler(sceneStore, logger, authAPI.RequireDM)
 	liveAPI.UseScenes(sceneStore)
 	sceneAPI.OnDeleted(hub.SceneDeleted)
-	sceneAPI.OnChanged(hub.SceneChanged)
+	sceneAPI.OnChanged(hub.SceneUpdated)
 	var lk *media.Client
 	mediaURL := ""
 	if cfg.LiveKit.Enabled() {

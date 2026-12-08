@@ -62,7 +62,7 @@ export function useDMLiveSession(campaignId: string) {
     [send],
   );
 
-  return { status, state, run, busy, error };
+  return { status, state, run, send, busy, error };
 }
 
 /**
