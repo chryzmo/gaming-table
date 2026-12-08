@@ -191,4 +191,21 @@ describe('library', () => {
     await user.click(within(nav).getByRole('link', { name: 'Library' }));
     expect(await screen.findByRole('heading', { name: 'Library' })).toBeInTheDocument();
   });
+
+  it('explains that an image used by a scene cannot be deleted', async () => {
+    mockServer({
+      'GET /api/auth/session': signedIn,
+      'GET /api/assets': () => library([asset('a1', 'Old Mill', 'map')]),
+      'DELETE /api/assets/a1': () =>
+        Response.json({ error: { code: 'asset_in_use', message: 'in use' } }, { status: 409 }),
+    });
+    const user = userEvent.setup();
+    renderAt('/library');
+    await user.click(await screen.findByRole('button', { name: 'Options for Old Mill' }));
+    await user.click(screen.getByRole('button', { name: 'Delete' }));
+    await user.click(screen.getByRole('button', { name: 'Delete image' }));
+    expect(
+      await screen.findByText('A scene uses this image. Delete the scene first.'),
+    ).toBeVisible();
+  });
 });

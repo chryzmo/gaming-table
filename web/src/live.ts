@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { isRecord } from './api.ts';
+import { isRecord, parseSceneMap, type Scene } from './api.ts';
 
 /** Application WebSocket protocol version this client understands. */
-export const protocolVersion = 1;
+export const protocolVersion = 2;
 
 /** Close codes after which the client must not reconnect (see internal/session). */
 export const closeRemoved = 4001;
@@ -21,6 +21,8 @@ export interface LiveState {
   /** Null when this participant is not admitted. */
   dmConnected: boolean | null;
   participants: LiveParticipant[];
+  /** The battle map the DM shares; null when none, or when not admitted. */
+  scene: Scene | null;
 }
 
 export type LiveStatus =
@@ -32,7 +34,13 @@ export type LiveStatus =
   | 'deleted'
   | 'not-allowed';
 
-export type LiveCommand = 'startSession' | 'endSession' | 'getSnapshot';
+export type LiveCommand =
+  'startSession' | 'endSession' | 'getSnapshot' | 'shareScene' | 'stopSharing';
+
+/** Extra command fields: shareScene requires sceneId. */
+export interface LiveCommandParams {
+  sceneId?: string;
+}
 
 export class LiveCommandError extends Error {
   readonly code: string;
@@ -53,7 +61,7 @@ function parseParticipant(v: unknown): LiveParticipant | null {
 export function parseSnapshot(v: unknown): { rev: number; state: LiveState } | null {
   if (!isRecord(v) || v.type !== 'snapshot' || v.protocol !== protocolVersion) return null;
   if (typeof v.rev !== 'number' || !isRecord(v.state)) return null;
-  const { you, session, dmConnected, participants } = v.state;
+  const { you, session, dmConnected, participants, scene } = v.state;
   if (
     !isRecord(you) ||
     (you.role !== 'dm' && you.role !== 'guest') ||
@@ -67,6 +75,15 @@ export function parseSnapshot(v: unknown): { rev: number; state: LiveState } | n
   if (!Array.isArray(participants)) return null;
   const parsed = participants.map(parseParticipant);
   if (parsed.some((p) => p === null)) return null;
+  let sharedScene: Scene | null = null;
+  if (scene !== null) {
+    if (!isRecord(scene) || typeof scene.id !== 'string' || typeof scene.name !== 'string') {
+      return null;
+    }
+    const map = parseSceneMap(scene.map);
+    if (!map) return null;
+    sharedScene = { id: scene.id, name: scene.name, map };
+  }
   return {
     rev: v.rev,
     state: {
@@ -79,6 +96,7 @@ export function parseSnapshot(v: unknown): { rev: number; state: LiveState } | n
       session: { live: session.live, startedAt: session.startedAt },
       dmConnected,
       participants: parsed.filter((p): p is LiveParticipant => p !== null),
+      scene: sharedScene,
     },
   };
 }
@@ -100,7 +118,7 @@ export interface LiveSession {
   status: LiveStatus;
   state: LiveState | null;
   /** Sends a command; resolves on the server's result, rejects with LiveCommandError. */
-  send: (type: LiveCommand) => Promise<void>;
+  send: (type: LiveCommand, params?: LiveCommandParams) => Promise<void>;
 }
 
 /**
@@ -234,7 +252,7 @@ export function useLiveSession(
     };
   }, [campaignId]);
 
-  const send = useCallback((type: LiveCommand) => {
+  const send = useCallback((type: LiveCommand, params?: LiveCommandParams) => {
     const socket = socketRef.current;
     if (socket?.readyState !== WebSocket.OPEN) {
       return Promise.reject(new LiveCommandError('disconnected', 'Not connected.'));
@@ -243,7 +261,7 @@ export function useLiveSession(
     const requestId = `r${String(counterRef.current)}`;
     return new Promise<void>((resolve, reject) => {
       pendingRef.current.set(requestId, { resolve, reject });
-      socket.send(JSON.stringify({ type, requestId }));
+      socket.send(JSON.stringify({ type, requestId, ...params }));
     });
   }, []);
 

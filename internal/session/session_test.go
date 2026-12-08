@@ -14,12 +14,14 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/chryzmo/gaming-table/internal/asset"
 	"github.com/chryzmo/gaming-table/internal/auth"
 	"github.com/chryzmo/gaming-table/internal/campaign"
 	"github.com/chryzmo/gaming-table/internal/guest"
 	"github.com/chryzmo/gaming-table/internal/media"
 	"github.com/chryzmo/gaming-table/internal/server"
 	"github.com/chryzmo/gaming-table/internal/storage"
+	"github.com/chryzmo/gaming-table/internal/tabletop"
 )
 
 const password = "correct horse battery"
@@ -56,8 +58,18 @@ func newEnvWithMedia(t *testing.T, lk *media.Client) *env {
 	liveH := NewHandler(hub, logger, authH, campStore, guestH)
 	campH.OnDeleted(hub.CampaignDeleted)
 	guestH.OnRemoved(hub.GuestRemoved)
+	assetStore, err := asset.NewStore(db, t.TempDir(), asset.Limits{MaxUploadBytes: 1 << 20, QuotaBytes: 10 << 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sceneStore := tabletop.NewStore(db)
+	sceneH := tabletop.NewHandler(sceneStore, logger, authH.RequireDM)
+	liveH.UseScenes(sceneStore)
+	sceneH.OnDeleted(hub.SceneDeleted)
+	sceneH.OnChanged(hub.SceneChanged)
 	handler, err := server.New(server.Options{Logger: logger, DB: db, APIs: []server.API{
 		authH, campH, guestH, liveH, NewMediaHandler(liveH, lk),
+		asset.NewHandler(assetStore, logger, authH.RequireDM), sceneH, NewFileHandler(liveH, assetStore),
 	}})
 	if err != nil {
 		t.Fatal(err)

@@ -463,6 +463,74 @@ map never shares tokens or visibility.
   Generating thumbnails would mean decoding up to 8192×8192 pixels on the
   server, too heavy for small hosts.
 
+**D40. The tabletop is drawn with HTML and CSS, not canvas.** Decided by the
+maintainer on 2026-12-08, replacing ARCHITECTURE's suggested react-konva. The
+map is an `<img>` inside an element moved and scaled with a CSS transform;
+tokens (slice 3) will be elements on the same surface. Reasons:
+
+- **Accessibility.** Tokens can be real focusable buttons with names that
+  screen readers announce and keyboards can move; a canvas would need all of
+  that rebuilt.
+- **No new dependency**, about 150 kB less for the call screen.
+- **Tests** find a token by name rather than clicking at pixel coordinates.
+- **Enough at this scale.** A map and tens of tokens are far below where the
+  browser's layout becomes a bottleneck. Canvas mostly pays off for drawing
+  tools, which are out of scope.
+
+Positions are stored in the map image's pixels, independent of rendering, so
+moving the surface to canvas later would be a contained change.
+
+**D41. Scenes and sharing a map.** A scene belongs to a campaign and shows one
+image from the DM's library; one image may back several scenes, which share
+nothing else (PRODUCT). Scenes are prepared over REST (create, rename,
+delete); a library image cannot be deleted while a scene uses it.
+
+- **Sharing** is a WebSocket command (`shareScene`, `stopSharing`). The
+  shared scene is live-session state held in memory: it is cleared when the
+  session ends, the scene is deleted or the server restarts. The DM can share
+  before starting; guests see it once admitted. Protocol version 2 adds it to
+  snapshots (`scene`).
+- **Image access.** Guests fetch the shared map from
+  `/api/campaigns/{id}/assets/{assetId}/file`, allowed only while that scene
+  is shared in the live session and their guest credential is valid; every
+  request is checked again (`no-cache` makes the browser revalidate). The
+  bytes a browser already received cannot be recalled (ARCHITECTURE).
+- **Each participant's view is their own.** Pan and zoom never leave the
+  browser. Sharing opens the map for everyone (D38); anyone can close it and
+  reopen it from the top bar, and it closes when sharing stops. The DM can
+  look at any scene privately while another is shown.
+- **Layout.** The map takes the call's stage, with the video tiles in a strip
+  beside it (below it on phones); the call itself is untouched, so audio
+  continues.
+- The hub reads the scene from SQLite while holding its lock when sharing, so
+  a concurrent delete cannot leave a deleted scene shared. Sharing is rare,
+  so the short global lock is acceptable; revisit if token moves (slice 3)
+  make the lock busy.
+
+## Notes for future managed hosting
+
+Recorded 2026-12-08 at the maintainer's request; not scheduled. ARCHITECTURE
+keeps distributed tenancy out of the product, so these apply only if hosting
+runs one application instance per DM with one LiveKit shared between them.
+
+1. **Room prefix per instance (application change).** Each instance deletes
+   every LiveKit room named `gt-…` that is not one of its live sessions at
+   startup (`Hub.CleanupStaleMediaRooms`). On a shared LiveKit a restart would
+   end other instances' calls. Add an optional setting (e.g.
+   `GT_MEDIA_ROOM_PREFIX`, default `gt-`) used when naming, cleaning up and
+   accepting webhooks for rooms. Do this before the first shared deployment.
+2. **Webhook routing (hosting layer).** LiveKit sends every event to one list
+   of URLs. A router in the hosting setup forwards each event to the instance
+   owning the room prefix. Webhooks are defense in depth here, so a missed
+   event is not harmful.
+3. **Media credentials (hosting layer, later).** LiveKit API keys are not
+   limited to rooms: any instance holding a key can join or administer any
+   tenant's room. Acceptable at first while every instance runs the same
+   trusted image (use a separate key per instance so each can be revoked).
+   For stronger isolation, keep the secret out of tenant instances and have a
+   small central service issue tokens and room calls only for that tenant's
+   prefix. That is an architecture change needing review.
+
 ## Open questions for the maintainer
 
 - Final product name (see D1); due before the first public release (M7).

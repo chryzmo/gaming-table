@@ -63,12 +63,13 @@ function snapshot(state: Partial<LiveState> & { you: LiveState['you'] }) {
   rev++;
   return {
     type: 'snapshot',
-    protocol: 1,
+    protocol: 2,
     rev,
     state: {
       session: { live: false, startedAt: null },
       dmConnected: null,
       participants: [],
+      scene: null,
       ...state,
     },
   };
@@ -121,7 +122,12 @@ describe('parseSnapshot', () => {
   it('accepts a valid snapshot and rejects other protocols and shapes', () => {
     const good = snapshot({ you: guestYou(false) });
     expect(parseSnapshot(good)?.state.you.displayName).toBe('Grog');
-    expect(parseSnapshot({ ...good, protocol: 2 })).toBeNull();
+    expect(parseSnapshot({ ...good, protocol: 1 })).toBeNull();
+    const scene = { id: 's1', name: 'Mill', map: { assetId: 'a1', width: 300, height: 200 } };
+    expect(parseSnapshot({ ...good, state: { ...good.state, scene } })?.state.scene).toEqual(scene);
+    for (const bad of [{}, { ...scene, map: { assetId: 'a1', width: 0, height: 200 } }, 'x']) {
+      expect(parseSnapshot({ ...good, state: { ...good.state, scene: bad } })).toBeNull();
+    }
     expect(parseSnapshot({ ...good, state: { ...good.state, participants: [{}] } })).toBeNull();
     expect(parseSnapshot({ ...good, state: { ...good.state, you: { role: 'admin' } } })).toBeNull();
   });
@@ -325,5 +331,123 @@ describe('DM live session panel', () => {
       message: 'internal server error',
     });
     expect(await screen.findByText('That didn’t work. Try again.')).toBeVisible();
+  });
+});
+
+describe('battle map', () => {
+  const scene = { id: 's1', name: 'Old Mill', map: { assetId: 'a1', width: 300, height: 200 } };
+  const liveGuest = (sharedScene: typeof scene | null) =>
+    snapshot({
+      you: guestYou(true),
+      session: { live: true, startedAt: '2026-12-07T20:00:00Z' },
+      dmConnected: true,
+      participants: [{ guestId: 'g1', displayName: 'Grog' }],
+      scene: sharedScene,
+    });
+
+  it('opens for players when shared; each can close and reopen it', async () => {
+    mockServer({
+      'GET /api/auth/session': () => Response.json({ dm: null }),
+      'GET /api/play/c1/session': () => Response.json({ campaign: ref, guest: grog }),
+    });
+    const user = userEvent.setup();
+    renderAt('/play/c1');
+    await waitFor(() => {
+      expect(FakeSocket.instances).toHaveLength(1);
+    });
+    latest().open();
+    latest().receive(liveGuest(null));
+    expect(screen.queryByRole('button', { name: /^Map/ })).not.toBeInTheDocument();
+
+    latest().receive(liveGuest(scene));
+    const panel = screen.getByRole('region', { name: 'Old Mill' });
+    expect(panel.querySelector('img')).toHaveAttribute('src', '/api/campaigns/c1/assets/a1/file');
+    expect(within(panel).getByRole('group', { name: 'Battle map: Old Mill' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Map' })).toHaveAttribute('aria-pressed', 'true');
+
+    await user.click(within(panel).getByRole('button', { name: 'Close map' }));
+    expect(screen.queryByRole('region', { name: 'Old Mill' })).not.toBeInTheDocument();
+    const reopen = screen.getByRole('button', { name: 'Map (shown by your game master)' });
+    expect(reopen).toHaveAttribute('data-unseen', 'true');
+    await user.click(reopen);
+    expect(screen.getByRole('region', { name: 'Old Mill' })).toBeVisible();
+
+    // Escape closes it too.
+    screen.getByRole('group', { name: 'Battle map: Old Mill' }).focus();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('region', { name: 'Old Mill' })).not.toBeInTheDocument();
+
+    // A new share opens it again; stopping removes it.
+    latest().receive(liveGuest({ ...scene, id: 's2', name: 'Crypt' }));
+    expect(screen.getByRole('region', { name: 'Crypt' })).toBeVisible();
+    latest().receive(liveGuest(null));
+    expect(screen.queryByRole('region', { name: 'Crypt' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Map/ })).not.toBeInTheDocument();
+  });
+
+  it('lets the DM create a scene from a library map and show it', async () => {
+    let scenes: (typeof scene)[] = [];
+    mockServer({
+      'GET /api/auth/session': () => Response.json({ dm: { id: 'dm1', username: 'alice' } }),
+      'GET /api/campaigns/c1': () =>
+        Response.json({
+          ...ref,
+          createdAt: '2026-12-07T00:00:00Z',
+          updatedAt: '2026-12-07T00:00:00Z',
+        }),
+      'GET /api/campaigns/c1/scenes': () => Response.json({ scenes }),
+      'POST /api/campaigns/c1/scenes': () => {
+        scenes = [scene];
+        return Response.json(scene, { status: 201 });
+      },
+      'GET /api/assets': () =>
+        Response.json({
+          assets: [
+            {
+              id: 'a1',
+              kind: 'map',
+              name: 'Old Mill',
+              mime: 'image/png',
+              width: 300,
+              height: 200,
+              bytes: 1000,
+              createdAt: '2026-12-08T00:00:00Z',
+              updatedAt: '2026-12-08T00:00:00Z',
+            },
+          ],
+          usage: { bytes: 1000, quotaBytes: 1 << 30, count: 1, maxCount: 2000 },
+          maxUploadBytes: 20 << 20,
+          maxDimension: 8192,
+        }),
+    });
+    const user = userEvent.setup();
+    renderAt('/campaigns/c1/table');
+    await waitFor(() => {
+      expect(FakeSocket.instances).toHaveLength(1);
+    });
+    latest().open();
+    const dmState = (shared: typeof scene | null) =>
+      snapshot({ you: { role: 'dm', admitted: true }, dmConnected: true, scene: shared });
+    latest().receive(dmState(null));
+
+    await user.click(await screen.findByRole('button', { name: 'Map' }));
+    expect(await screen.findByRole('heading', { name: 'No scenes yet' })).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'New scene' }));
+    const dialog = await screen.findByRole('dialog', { name: 'New scene' });
+    const pick = await within(dialog).findByRole('button', { name: 'Old Mill' });
+    expect(within(dialog).getByRole('button', { name: 'Create scene' })).toBeDisabled();
+    await user.click(pick);
+    expect(within(dialog).getByLabelText('Scene name')).toHaveValue('Old Mill');
+    await user.click(within(dialog).getByRole('button', { name: 'Create scene' }));
+    expect(await screen.findByRole('region', { name: 'Old Mill' })).toBeVisible();
+
+    await user.click(screen.getByRole('button', { name: 'Show to players' }));
+    expect(latest().lastCommand()).toMatchObject({ type: 'shareScene', sceneId: 's1' });
+    latest().receive(dmState(scene));
+    latest().receive({ type: 'result', requestId: latest().lastCommand().requestId });
+    expect(await screen.findByText('Shown when the session starts')).toBeVisible();
+
+    await user.click(screen.getByRole('button', { name: 'Stop showing' }));
+    expect(latest().lastCommand().type).toBe('stopSharing');
   });
 });

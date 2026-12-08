@@ -1,7 +1,7 @@
 # Architecture
 
 ## Approved stack and deployment
-Go modular monolith serves HTTP API, application WebSockets and compiled React/TypeScript frontend. SQLite stores durable metadata and state; local filesystem stores images. LiveKit handles WebRTC media independently. Docker Compose is the supported deployment on a single host, with AMD64 and ARM64 images. Recommended implementation defaults: Vite, react-konva, Go net/http, Caddy for HTTPS, LiveKit TURN support. Exact libraries and versions are delegated to implementers within AGENTS.md constraints.
+Go modular monolith serves HTTP API, application WebSockets and compiled React/TypeScript frontend. SQLite stores durable metadata and state; local filesystem stores images. LiveKit handles WebRTC media independently. Docker Compose is the supported deployment on a single host, with AMD64 and ARM64 images. Recommended implementation defaults: Vite, Go net/http, Caddy for HTTPS, LiveKit TURN support. The tabletop is drawn with HTML and CSS rather than react-konva (maintainer decision, D40). Exact libraries and versions are delegated to implementers within AGENTS.md constraints.
 
 Browser -> HTTPS reverse proxy -> Go app (REST, WebSocket, static frontend) -> SQLite + asset volume. Browser -> LiveKit signaling and WebRTC media/TURN. HTTPS proxy alone is insufficient for WebRTC: document public DNS, TLS, advertised IP, firewall/NAT and required media/TURN ports. Test from distinct external networks. No required cloud accounts. Local development may use localhost secure-context exceptions; remote use requires HTTPS.
 

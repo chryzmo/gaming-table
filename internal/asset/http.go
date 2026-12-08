@@ -266,6 +266,8 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 			fmt.Sprintf("images can be at most %d×%d pixels", MaxDimension, MaxDimension))
 	case errors.Is(err, ErrTooManyBytes):
 		h.writeTooLarge(w)
+	case errors.Is(err, ErrInUse):
+		httpapi.WriteError(w, http.StatusConflict, "asset_in_use", err.Error())
 	case errors.Is(err, ErrQuota):
 		httpapi.WriteError(w, http.StatusConflict, "quota_exceeded", err.Error())
 	case errors.Is(err, ErrLimitReached):

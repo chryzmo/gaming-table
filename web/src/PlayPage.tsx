@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router';
 import { fetchGuestSession, type GuestSession } from './api.ts';
+import { SharedMapPanel } from './BattleMap.tsx';
 import { LazyCallPanel as CallPanel } from './LazyCallPanel.tsx';
 import { DeviceCheck } from './DeviceCheck.tsx';
-import { PeopleIcon } from './icons.tsx';
+import { MapIcon, PeopleIcon } from './icons.tsx';
 import { useLiveSession } from './live.ts';
 import { Popover } from './Popover.tsx';
 import { LiveStatus, TableLayout } from './TableLayout.tsx';
@@ -77,6 +78,16 @@ function LiveGuestView({ session }: { session: GuestSession }) {
     setSessionEnded(!live);
     setLeft(false);
   }
+  // Sharing a map opens it for everyone (D38); each player can close it and
+  // reopen it from the top bar. It closes when the DM stops sharing.
+  const scene = state?.scene ?? null;
+  const [prevSceneId, setPrevSceneId] = useState<string | null>(null);
+  const [mapOpen, setMapOpen] = useState(false);
+  if ((scene?.id ?? null) !== prevSceneId) {
+    setPrevSceneId(scene?.id ?? null);
+    setMapOpen(scene !== null);
+  }
+  const mapButtonRef = useRef<HTMLButtonElement>(null);
 
   if (status === 'removed' || status === 'deleted' || status === 'not-allowed') {
     return (
@@ -114,26 +125,44 @@ function LiveGuestView({ session }: { session: GuestSession }) {
           <LiveStatus live text={`Live · ${String(n)} ${n === 1 ? 'player' : 'players'} here`} />
         }
         actions={
-          <Popover
-            label={`Players here (${String(n)})`}
-            buttonContent={
-              <>
-                <PeopleIcon />
-                <span aria-hidden="true">{n}</span>
-              </>
-            }
-          >
-            {() => (
-              <ul className="player-list" aria-label="Players here">
-                {state.participants.map((p) => (
-                  <li key={p.guestId}>
-                    <span className="player-name">{p.displayName}</span>
-                    {p.guestId === state.you.guestId && <span className="hint">(you)</span>}
-                  </li>
-                ))}
-              </ul>
+          <>
+            {scene && (
+              <button
+                ref={mapButtonRef}
+                type="button"
+                className="secondary map-button"
+                aria-pressed={mapOpen}
+                data-unseen={!mapOpen}
+                aria-label={mapOpen ? 'Map' : 'Map (shown by your game master)'}
+                onClick={() => {
+                  setMapOpen(!mapOpen);
+                }}
+              >
+                <MapIcon />
+                Map
+              </button>
             )}
-          </Popover>
+            <Popover
+              label={`Players here (${String(n)})`}
+              buttonContent={
+                <>
+                  <PeopleIcon />
+                  <span aria-hidden="true">{n}</span>
+                </>
+              }
+            >
+              {() => (
+                <ul className="player-list" aria-label="Players here">
+                  {state.participants.map((p) => (
+                    <li key={p.guestId}>
+                      <span className="player-name">{p.displayName}</span>
+                      {p.guestId === state.you.guestId && <span className="hint">(you)</span>}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Popover>
+          </>
         }
         notices={
           <>
@@ -170,6 +199,18 @@ function LiveGuestView({ session }: { session: GuestSession }) {
             onLeave={() => {
               setLeft(true);
             }}
+            stage={
+              scene && mapOpen ? (
+                <SharedMapPanel
+                  campaignId={campaignId}
+                  scene={scene}
+                  onClose={() => {
+                    setMapOpen(false);
+                    requestAnimationFrame(() => mapButtonRef.current?.focus());
+                  }}
+                />
+              ) : undefined
+            }
           />
         )}
       </TableLayout>

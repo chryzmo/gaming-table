@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, type ReactNode } from 'react';
 
 // The call client (livekit-client) is most of the bundle; load it only once
 // someone is admitted, so the invitation and waiting room stay light.
@@ -10,6 +10,7 @@ export function LazyCallPanel(props: {
   campaignId: string;
   active: boolean;
   onLeave?: () => void;
+  stage?: ReactNode;
 }) {
   return (
     <Suspense

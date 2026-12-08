@@ -258,6 +258,7 @@ function AssetCard({ asset, onChanged }: { asset: Asset; onChanged: () => void }
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [deleteError, setDeleteError] = useState('Could not delete. Try again.');
   const menuRef = useRef<HTMLButtonElement>(null);
 
   async function save(e: SubmitEvent<HTMLFormElement>) {
@@ -385,7 +386,7 @@ function AssetCard({ asset, onChanged }: { asset: Asset; onChanged: () => void }
           title={`Delete “${asset.name}”?`}
           confirmLabel="Delete image"
           busyLabel="Deleting…"
-          errorMessage="Could not delete. Try again."
+          errorMessage={deleteError}
           danger
           returnFocusTo={menuRef}
           onClose={() => {
@@ -395,6 +396,11 @@ function AssetCard({ asset, onChanged }: { asset: Asset; onChanged: () => void }
             try {
               await deleteAsset(asset.id);
             } catch (err) {
+              if (err instanceof ApiError && err.code === 'asset_in_use') {
+                setDeleteError('A scene uses this image. Delete the scene first.');
+                throw err;
+              }
+              setDeleteError('Could not delete. Try again.');
               if (!(err instanceof ApiError && err.status === 404)) throw err;
             }
             setConfirmingDelete(false);

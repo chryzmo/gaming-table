@@ -14,6 +14,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/chryzmo/gaming-table/internal/media"
+	"github.com/chryzmo/gaming-table/internal/tabletop"
 	"github.com/chryzmo/gaming-table/internal/token"
 )
 
@@ -80,6 +81,9 @@ type room struct {
 	startedAt time.Time
 	rev       uint64
 	clients   map[*client]struct{}
+	// scene is the shared scene, or nil. It lasts until the DM stops
+	// sharing it, the scene is deleted or the session ends.
+	scene *tabletop.Scene
 }
 
 // MediaRooms is the part of the LiveKit client the hub needs.
@@ -274,10 +278,73 @@ func (h *Hub) end(campaignID string) {
 		return
 	}
 	room := r.mediaRoom
-	r.live, r.startedAt, r.mediaRoom = false, time.Time{}, ""
+	r.live, r.startedAt, r.mediaRoom, r.scene = false, time.Time{}, "", nil
 	h.async("DeleteRoom", func(ctx context.Context, m MediaRooms) error { return m.DeleteRoom(ctx, room) })
 	h.logger.Info("live session ended", "campaign_id", campaignID)
 	h.changed(r)
+}
+
+// shareScene shows a scene of the campaign to everyone. get loads it; it
+// runs under the hub's lock, so a scene deleted meanwhile is either refused
+// here or cleared by SceneDeleted afterwards.
+func (h *Hub) shareScene(ctx context.Context, campaignID, sceneID string,
+	get func(ctx context.Context, campaignID, id string) (tabletop.Scene, error),
+) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	r := h.rooms[campaignID]
+	if r == nil {
+		return errNotAllowed
+	}
+	sc, err := get(ctx, campaignID, sceneID)
+	if err != nil {
+		return err
+	}
+	r.scene = &sc
+	h.changed(r)
+	return nil
+}
+
+// stopSharing hides the shared scene. Idempotent.
+func (h *Hub) stopSharing(campaignID string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if r := h.rooms[campaignID]; r != nil && r.scene != nil {
+		r.scene = nil
+		h.changed(r)
+	}
+}
+
+// SceneDeleted stops sharing a deleted scene.
+func (h *Hub) SceneDeleted(campaignID, sceneID string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if r := h.rooms[campaignID]; r != nil && r.scene != nil && r.scene.ID == sceneID {
+		r.scene = nil
+		h.changed(r)
+	}
+}
+
+// SceneChanged updates the shared scene after an edit.
+func (h *Hub) SceneChanged(campaignID string, sc tabletop.Scene) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if r := h.rooms[campaignID]; r != nil && r.scene != nil && r.scene.ID == sc.ID {
+		r.scene = &sc
+		h.changed(r)
+	}
+}
+
+// SharedMap returns the image of the scene shared in the campaign's live
+// session and the DM who owns it.
+func (h *Hub) SharedMap(campaignID string) (dmID, assetID string, ok bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	r := h.rooms[campaignID]
+	if r == nil || !r.live || r.scene == nil {
+		return "", "", false
+	}
+	return r.scene.DMID, r.scene.Map.AssetID, true
 }
 
 // resend sends c a fresh snapshot.
@@ -317,7 +384,7 @@ func (h *Hub) CampaignDeleted(campaignID string) {
 			room := r.mediaRoom
 			h.async("DeleteRoom", func(ctx context.Context, m MediaRooms) error { return m.DeleteRoom(ctx, room) })
 		}
-		r.live, r.mediaRoom = false, ""
+		r.live, r.mediaRoom, r.scene = false, "", nil
 		for c := range r.clients {
 			c.close(CloseCampaignDeleted, "campaign deleted")
 		}
@@ -393,6 +460,9 @@ func (r *room) snapshotFor(c *client) []byte {
 			return cmp.Or(cmp.Compare(a.DisplayName, b.DisplayName), cmp.Compare(a.GuestID, b.GuestID))
 		})
 		st.DMConnected = &dm
+		if r.scene != nil {
+			st.Scene = &SharedScene{ID: r.scene.ID, Name: r.scene.Name, Map: r.scene.Map}
+		}
 	}
 	b, err := json.Marshal(SnapshotMessage{Type: MsgSnapshot, Protocol: ProtocolVersion, Rev: r.rev, State: st})
 	if err != nil {
