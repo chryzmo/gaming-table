@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { ApiError, getCampaign, type Campaign } from './api.ts';
+import { DMMapPanel } from './BattleMap.tsx';
 import { ConfirmDialog } from './ConfirmDialog.tsx';
 import { DeviceCheck } from './DeviceCheck.tsx';
-import { BackIcon, PeopleIcon } from './icons.tsx';
+import { BackIcon, MapIcon, PeopleIcon } from './icons.tsx';
 import { LazyCallPanel as CallPanel } from './LazyCallPanel.tsx';
 import { sessionStatusText, useDMLiveSession } from './LiveSessionPanel.tsx';
 import { RemoveGuestDialog } from './PlayersPanel.tsx';
@@ -68,6 +69,8 @@ function DMTable({ campaign }: { campaign: Campaign }) {
   const [removing, setRemoving] = useState<{ id: string; displayName: string } | null>(null);
   const peopleRef = useRef<HTMLButtonElement>(null);
   const endRef = useRef<HTMLButtonElement>(null);
+  const mapButtonRef = useRef<HTMLButtonElement>(null);
+  const [mapOpen, setMapOpen] = useState(false);
   const live = state?.session.live ?? false;
   const connected = status === 'open';
 
@@ -81,8 +84,36 @@ function DMTable({ campaign }: { campaign: Campaign }) {
   }
 
   const participants = state?.participants ?? [];
+  const closeMap = () => {
+    setMapOpen(false);
+    requestAnimationFrame(() => mapButtonRef.current?.focus());
+  };
+  const mapPanel =
+    mapOpen && state ? (
+      <DMMapPanel
+        campaignId={campaign.id}
+        shared={state.scene}
+        live={live}
+        run={run}
+        onClose={closeMap}
+      />
+    ) : null;
+
   const actions = state && (
     <>
+      <button
+        ref={mapButtonRef}
+        type="button"
+        className="secondary map-button"
+        aria-pressed={mapOpen}
+        onClick={() => {
+          if (mapOpen) closeMap();
+          else setMapOpen(true);
+        }}
+      >
+        <MapIcon />
+        Map
+      </button>
       <Popover
         label={`People (${String(participants.length)})`}
         buttonRef={peopleRef}
@@ -185,23 +216,30 @@ function DMTable({ campaign }: { campaign: Campaign }) {
       notices={notices}
     >
       {live ? (
-        <CallPanel campaignId={campaign.id} active onLeave={() => void navigate(campaignPath)} />
+        <CallPanel
+          campaignId={campaign.id}
+          active
+          onLeave={() => void navigate(campaignPath)}
+          stage={mapPanel ?? undefined}
+        />
       ) : (
-        <div className="lobby">
-          <div className="lobby-intro stack">
-            <h2>Get ready</h2>
-            <p>
-              Check your camera and microphone, then start the session. Players who open the
-              invitation wait until you do.
-            </p>
-            {participants.length > 0 && (
+        (mapPanel ?? (
+          <div className="lobby">
+            <div className="lobby-intro stack">
+              <h2>Get ready</h2>
               <p>
-                Waiting: <strong>{participants.map((p) => p.displayName).join(', ')}</strong>
+                Check your camera and microphone, then start the session. Players who open the
+                invitation wait until you do.
               </p>
-            )}
+              {participants.length > 0 && (
+                <p>
+                  Waiting: <strong>{participants.map((p) => p.displayName).join(', ')}</strong>
+                </p>
+              )}
+            </div>
+            <DeviceCheck />
           </div>
-          <DeviceCheck />
-        </div>
+        ))
       )}
       {confirmingEnd && (
         <ConfirmDialog

@@ -16,6 +16,7 @@ import (
 	"github.com/chryzmo/gaming-table/internal/campaign"
 	"github.com/chryzmo/gaming-table/internal/guest"
 	"github.com/chryzmo/gaming-table/internal/httpapi"
+	"github.com/chryzmo/gaming-table/internal/tabletop"
 )
 
 // Connection limits and timings.
@@ -41,7 +42,11 @@ type Handler struct {
 	auth      *auth.Handler
 	campaigns *campaign.Store
 	guests    *guest.Handler
+	scenes    *tabletop.Store
 }
+
+// UseScenes enables scene sharing. Call before serving.
+func (h *Handler) UseScenes(s *tabletop.Store) { h.scenes = s }
 
 // NewHandler returns the WebSocket endpoint.
 func NewHandler(hub *Hub, logger *slog.Logger, authH *auth.Handler, campaigns *campaign.Store, guests *guest.Handler) *Handler {
@@ -229,10 +234,14 @@ func (h *Handler) handle(ctx context.Context, c *client, typ websocket.MessageTy
 		return true
 	}
 
+	if (cmd.SceneID != "") != (cmd.Type == CmdShareScene) {
+		return fail("invalid_message", "sceneId is required by shareScene and not allowed otherwise")
+	}
+
 	switch cmd.Type {
 	case CmdGetSnapshot:
 		h.hub.resend(c)
-	case CmdStartSession, CmdEndSession:
+	case CmdStartSession, CmdEndSession, CmdShareScene, CmdStopSharing:
 		if c.role != RoleDM {
 			return fail("forbidden", "only the game master can do that")
 		}
@@ -246,10 +255,24 @@ func (h *Handler) handle(ctx context.Context, c *client, typ websocket.MessageTy
 			h.logger.Error("recheck live authorization", "error", err)
 			return fail("internal", "internal server error")
 		}
-		if cmd.Type == CmdStartSession {
+		switch cmd.Type {
+		case CmdStartSession:
 			h.hub.start(c.campaignID)
-		} else {
+		case CmdEndSession:
 			h.hub.end(c.campaignID)
+		case CmdStopSharing:
+			h.hub.stopSharing(c.campaignID)
+		case CmdShareScene:
+			if h.scenes == nil {
+				return fail("internal", "internal server error")
+			}
+			err := h.hub.shareScene(ctx, c.campaignID, cmd.SceneID, h.scenes.Get)
+			if errors.Is(err, tabletop.ErrNotFound) {
+				return fail("not_found", "scene not found")
+			} else if err != nil {
+				h.logger.Error("share scene", "error", err)
+				return fail("internal", "internal server error")
+			}
 		}
 	default:
 		return fail("unknown_type", "unknown message type")

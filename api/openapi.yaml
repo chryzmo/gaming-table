@@ -316,6 +316,12 @@ paths:
           $ref: '#/components/responses/CrossOrigin'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          description: A scene uses the image; delete the scene first (`asset_in_use`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/assets/{id}/file:
     parameters:
       - name: id
@@ -330,8 +336,8 @@ paths:
         Served with its real type, `Cache-Control: private, no-cache` (only
         the browser may keep a copy, and must revalidate), a strong ETag and a
         sandboxing Content-Security-Policy. Supports conditional and range
-        requests. For now only the owning DM can download; players will get
-        access to images shared with them in a live session.
+        requests. Only the owning DM can download here; players fetch shared
+        images through `/api/campaigns/{id}/assets/{assetId}/file`.
       responses:
         '200':
           description: The image.
@@ -467,6 +473,172 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/CrossOrigin'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/campaigns/{id}/scenes:
+    parameters:
+      - $ref: '#/components/parameters/CampaignID'
+    get:
+      operationId: listScenes
+      summary: List a campaign's scenes, oldest first
+      responses:
+        '200':
+          description: The scenes.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [scenes]
+                additionalProperties: false
+                properties:
+                  scenes:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Scene'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      operationId: createScene
+      summary: Create a scene from an image in the DM's library
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [assetId, name]
+              additionalProperties: false
+              properties:
+                assetId:
+                  type: string
+                  description: An image in the campaign owner's library.
+                name:
+                  type: string
+                  maxLength: 80
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Scene'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/CrossOrigin'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The campaign has 200 scenes (`limit_reached`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          description: Invalid name (`invalid_name`), or the image is not in the DM's library (`invalid_asset`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/campaigns/{id}/scenes/{sceneId}:
+    parameters:
+      - $ref: '#/components/parameters/CampaignID'
+      - name: sceneId
+        in: path
+        required: true
+        schema:
+          type: string
+    patch:
+      operationId: renameScene
+      summary: Rename a scene
+      description: A shared scene's new name reaches everyone in the session.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              additionalProperties: false
+              properties:
+                name:
+                  type: string
+                  maxLength: 80
+      responses:
+        '200':
+          description: Renamed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Scene'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/CrossOrigin'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          $ref: '#/components/responses/InvalidName'
+    delete:
+      operationId: deleteScene
+      summary: Delete a scene
+      description: Stops sharing it if shared. The image stays in the library.
+      responses:
+        '204':
+          description: Deleted.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/CrossOrigin'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/campaigns/{id}/assets/{assetId}/file:
+    parameters:
+      - $ref: '#/components/parameters/CampaignID'
+      - name: assetId
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: getCampaignAssetFile
+      summary: Download an image as someone in the campaign
+      description: |
+        The DM who owns the campaign may download any of their images. A
+        guest may download only the map of the scene shared in the live
+        session, while it is shared; anything else is 404 whether or not it
+        exists. Headers as for `/api/assets/{id}/file`.
+      security:
+        - dmSession: []
+        - guestSession: []
+      responses:
+        '200':
+          description: The image.
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/webp:
+              schema:
+                type: string
+                format: binary
+        '304':
+          description: Not modified (If-None-Match matched the ETag).
         '404':
           $ref: '#/components/responses/NotFound'
   /api/campaigns/{id}/invitation:
@@ -877,6 +1049,36 @@ components:
           type: integer
         maxCount:
           type: integer
+    SceneMap:
+      type: object
+      required: [assetId, width, height]
+      additionalProperties: false
+      description: The scene's image. Map coordinates are pixels of this image.
+      properties:
+        assetId:
+          type: string
+        width:
+          type: integer
+        height:
+          type: integer
+    Scene:
+      type: object
+      required: [id, name, map, createdAt, updatedAt]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          description: Opaque identifier.
+        name:
+          type: string
+        map:
+          $ref: '#/components/schemas/SceneMap'
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
     Campaign:
       type: object
       required: [id, name, createdAt, updatedAt]

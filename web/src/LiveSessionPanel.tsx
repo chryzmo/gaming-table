@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { ApiError, getCampaign } from './api.ts';
-import { LiveCommandError, useLiveSession, type LiveCommand, type LiveState } from './live.ts';
+import {
+  LiveCommandError,
+  useLiveSession,
+  type LiveCommand,
+  type LiveCommandParams,
+  type LiveState,
+} from './live.ts';
 
 export function formatTime(iso: string | null): string {
   return iso ? new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
@@ -37,11 +43,11 @@ export function useDMLiveSession(campaignId: string) {
   const [error, setError] = useState<string | null>(null);
 
   const run = useCallback(
-    async (cmd: LiveCommand) => {
+    async (cmd: LiveCommand, params?: LiveCommandParams) => {
       setBusy(true);
       setError(null);
       try {
-        await send(cmd);
+        await send(cmd, params);
       } catch (err) {
         setError(
           err instanceof LiveCommandError && err.code === 'disconnected'

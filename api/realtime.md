@@ -1,4 +1,4 @@
-# Application WebSocket protocol (version 1)
+# Application WebSocket protocol (version 2)
 
 Live session state travels over one WebSocket per browser tab:
 
@@ -37,10 +37,21 @@ Every message is a single UTF-8 JSON text frame.
 |---|---|---|
 | `getSnapshot` | anyone | Sends a fresh snapshot. Use it after suspecting a gap. |
 | `startSession` | DM | Makes the session live and admits everyone waiting (D19). Idempotent. |
-| `endSession` | DM | Ends the session; guests return to the waiting room. Idempotent. |
+| `endSession` | DM | Ends the session; guests return to the waiting room, and sharing stops. Idempotent. |
+| `shareScene` | DM | Shows one of the campaign's scenes to everyone (`sceneId` required). Replaces any shared scene. Guests see it once admitted. |
+| `stopSharing` | DM | Stops showing the shared scene. Idempotent. |
 
-`requestId` is required: 1–64 characters of `A-Z a-z 0-9 _ -`. Unknown fields
+```json
+{ "type": "shareScene", "requestId": "r2", "sceneId": "…" }
+```
+
+`requestId` is required: 1–64 characters of `A-Z a-z 0-9 _ -`. `sceneId` is
+required by `shareScene` and refused on every other command. Unknown fields
 are rejected.
+
+Scenes are created, renamed and deleted over REST
+(`/api/campaigns/{id}/scenes`). Renaming a shared scene updates everyone's
+snapshot; deleting it stops sharing it.
 
 ### Server to client
 
@@ -58,7 +69,12 @@ received on the same connection.
     "you": { "role": "guest", "guestId": "…", "displayName": "Grog", "admitted": true },
     "session": { "live": true, "startedAt": "2026-12-07T20:00:00Z" },
     "dmConnected": true,
-    "participants": [{ "guestId": "…", "displayName": "Grog" }]
+    "participants": [{ "guestId": "…", "displayName": "Grog" }],
+    "scene": {
+      "id": "…",
+      "name": "The Old Mill",
+      "map": { "assetId": "…", "width": 4096, "height": 3072 }
+    }
   }
 }
 ```
@@ -66,8 +82,13 @@ received on the same connection.
 The `state` fields:
 - `you.admitted` is true for the DM, and for guests while the session is live.
 - `participants` lists connected guests, once per identity.
-- A guest who is not admitted gets `participants: []` and `dmConnected: null`.
-  Waiting guests learn nothing about the campaign beyond their own status.
+- `scene` is the scene the DM shares, or `null`. `map.width` and `map.height`
+  are the image's pixels, which are also the map's coordinates. Everyone
+  fetches the image from `/api/campaigns/{id}/assets/{assetId}/file`; a guest
+  may fetch it only while it is shared in the live session.
+- A guest who is not admitted gets `participants: []`, `dmConnected: null` and
+  `scene: null`. Waiting guests learn nothing about the campaign beyond their
+  own status.
 
 **`result`:** `{ "type": "result", "requestId": "r1" }`. The command succeeded.
 Any resulting snapshot is sent before the result.
@@ -80,6 +101,7 @@ Any resulting snapshot is sent before the result.
 | `invalid_message` | Not a single JSON object, unknown fields, or an invalid `requestId` |
 | `unknown_type` | Unknown command type |
 | `forbidden` | The role may not perform this command |
+| `not_found` | The scene is not one of this campaign's |
 | `unauthorized` | Authorization no longer holds; the connection then closes with 4003 |
 | `internal` | Server error |
 

@@ -25,6 +25,7 @@ import (
 	"github.com/chryzmo/gaming-table/internal/server"
 	"github.com/chryzmo/gaming-table/internal/session"
 	"github.com/chryzmo/gaming-table/internal/storage"
+	"github.com/chryzmo/gaming-table/internal/tabletop"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".
@@ -126,6 +127,11 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, ready ch
 	guestAPI := guest.NewHandler(guest.NewStore(db), logger, authAPI.RequireDM, cfg.CookieSecure)
 	hub := session.NewHub(logger)
 	liveAPI := session.NewHandler(hub, logger, authAPI, campaignStore, guestAPI)
+	sceneStore := tabletop.NewStore(db)
+	sceneAPI := tabletop.NewHandler(sceneStore, logger, authAPI.RequireDM)
+	liveAPI.UseScenes(sceneStore)
+	sceneAPI.OnDeleted(hub.SceneDeleted)
+	sceneAPI.OnChanged(hub.SceneChanged)
 	var lk *media.Client
 	mediaURL := ""
 	if cfg.LiveKit.Enabled() {
@@ -144,6 +150,8 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, ready ch
 			authAPI,
 			campaignAPI,
 			assetAPI,
+			sceneAPI,
+			session.NewFileHandler(liveAPI, assetStore),
 			guestAPI,
 			liveAPI,
 			session.NewMediaHandler(liveAPI, lk),

@@ -72,3 +72,19 @@ export function MoreIcon() {
     </svg>
   );
 }
+
+export function MapIcon() {
+  return (
+    <Icon size={18}>
+      <path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2ZM9 4v14M15 6v14" />
+    </Icon>
+  );
+}
+
+export function CloseIcon() {
+  return (
+    <Icon size={20}>
+      <path d="M6 6l12 12M18 6 6 18" />
+    </Icon>
+  );
+}

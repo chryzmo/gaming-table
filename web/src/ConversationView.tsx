@@ -1,4 +1,4 @@
-import { useEffect, useRef, type CSSProperties } from 'react';
+import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
 import { useCall, type Call, type CallDeps, type CallTile, type CallTrack } from './call.ts';
 import type { PreviewError } from './devices.ts';
 import { CameraIcon, LeaveIcon, MicIcon } from './icons.tsx';
@@ -108,9 +108,12 @@ const statusText: Partial<Record<Call['status'], string>> = {
 export function ConversationView({
   call,
   onLeave,
+  stage,
 }: {
   call: Call;
   onLeave?: (() => void) | undefined;
+  /** Shared content (the battle map) shown large, with the video tiles beside it. */
+  stage?: ReactNode;
 }) {
   const cols = gridColumns(call.tiles.length);
   const rows = Math.max(1, Math.ceil(call.tiles.length / cols));
@@ -138,8 +141,16 @@ export function ConversationView({
           </p>
         )}
       </div>
-      <div className="call-stage">
-        {call.tiles.length > 0 && (
+      <div className="call-stage" data-with-content={stage ? true : undefined}>
+        {stage && <div className="stage-content">{stage}</div>}
+        {stage && call.tiles.length > 0 && (
+          <ul className="call-strip" aria-label="Call participants">
+            {call.tiles.map((t) => (
+              <Tile key={t.identity} tile={t} />
+            ))}
+          </ul>
+        )}
+        {!stage && call.tiles.length > 0 && (
           <ul
             className="call-grid"
             aria-label="Call participants"
@@ -207,14 +218,16 @@ export function CallPanel({
   campaignId,
   active,
   onLeave,
+  stage,
   deps,
 }: {
   campaignId: string;
   active: boolean;
   onLeave?: (() => void) | undefined;
+  stage?: ReactNode;
   deps?: CallDeps;
 }) {
   const call = useCall(campaignId, active, deps);
   if (!active) return null;
-  return <ConversationView call={call} onLeave={onLeave} />;
+  return <ConversationView call={call} onLeave={onLeave} stage={stage} />;
 }

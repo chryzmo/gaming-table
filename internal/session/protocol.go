@@ -11,16 +11,20 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+
+	"github.com/chryzmo/gaming-table/internal/tabletop"
 )
 
 // ProtocolVersion is sent in every snapshot; bump it on incompatible changes.
-const ProtocolVersion = 1
+const ProtocolVersion = 2
 
 // Command types sent by clients.
 const (
 	CmdGetSnapshot  = "getSnapshot"
 	CmdStartSession = "startSession"
 	CmdEndSession   = "endSession"
+	CmdShareScene   = "shareScene"
+	CmdStopSharing  = "stopSharing"
 )
 
 // Command is a client message. RequestID (1-64 characters of [A-Za-z0-9_-])
@@ -28,6 +32,8 @@ const (
 type Command struct {
 	Type      string `json:"type"`
 	RequestID string `json:"requestId"`
+	// SceneID is required by shareScene and not allowed otherwise.
+	SceneID string `json:"sceneId,omitempty"`
 }
 
 // Server message types.
@@ -56,6 +62,16 @@ type State struct {
 	// Participants are the connected guests, one entry per identity; empty
 	// for recipients who are not admitted.
 	Participants []Participant `json:"participants"`
+	// Scene is the battle map the DM shares, or null; null for recipients
+	// who are not admitted.
+	Scene *SharedScene `json:"scene"`
+}
+
+// SharedScene is the scene everyone in the session is shown.
+type SharedScene struct {
+	ID   string       `json:"id"`
+	Name string       `json:"name"`
+	Map  tabletop.Map `json:"map"`
 }
 
 // Role is a participant's role in a campaign.

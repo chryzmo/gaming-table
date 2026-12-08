@@ -439,3 +439,75 @@ export function assetFileURL(id: string): string {
 }
 
 export const maxAssetNameChars = 80;
+
+// ---------- Scenes ----------
+
+/** A scene's map: map coordinates are pixels of this image. */
+export interface SceneMap {
+  assetId: string;
+  width: number;
+  height: number;
+}
+
+export interface Scene {
+  id: string;
+  name: string;
+  map: SceneMap;
+}
+
+export function parseSceneMap(value: unknown): SceneMap | null {
+  return isRecord(value) &&
+    typeof value.assetId === 'string' &&
+    typeof value.width === 'number' &&
+    typeof value.height === 'number' &&
+    value.width > 0 &&
+    value.height > 0
+    ? { assetId: value.assetId, width: value.width, height: value.height }
+    : null;
+}
+
+export function parseScene(value: unknown): Scene {
+  if (isRecord(value) && typeof value.id === 'string' && typeof value.name === 'string') {
+    const map = parseSceneMap(value.map);
+    if (map) return { id: value.id, name: value.name, map };
+  }
+  throw new ApiError(0, 'invalid_response', 'unexpected response from server');
+}
+
+const scenesPath = (campaignId: string) =>
+  `/api/campaigns/${encodeURIComponent(campaignId)}/scenes`;
+
+export async function listScenes(campaignId: string): Promise<Scene[]> {
+  const body = await apiRequest('GET', scenesPath(campaignId));
+  if (isRecord(body) && Array.isArray(body.scenes)) return body.scenes.map(parseScene);
+  throw new ApiError(0, 'invalid_response', 'unexpected response from server');
+}
+
+export async function createScene(
+  campaignId: string,
+  assetId: string,
+  name: string,
+): Promise<Scene> {
+  return parseScene(await apiRequest('POST', scenesPath(campaignId), { assetId, name }));
+}
+
+export async function renameScene(
+  campaignId: string,
+  sceneId: string,
+  name: string,
+): Promise<Scene> {
+  return parseScene(
+    await apiRequest('PATCH', `${scenesPath(campaignId)}/${encodeURIComponent(sceneId)}`, { name }),
+  );
+}
+
+export async function deleteScene(campaignId: string, sceneId: string): Promise<void> {
+  await apiRequest('DELETE', `${scenesPath(campaignId)}/${encodeURIComponent(sceneId)}`);
+}
+
+/** An image as anyone in the campaign may fetch it (guests: the shared map only). */
+export function campaignAssetFileURL(campaignId: string, assetId: string): string {
+  return `/api/campaigns/${encodeURIComponent(campaignId)}/assets/${encodeURIComponent(assetId)}/file`;
+}
+
+export const maxSceneNameChars = 80;
