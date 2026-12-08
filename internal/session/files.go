@@ -13,8 +13,8 @@ import (
 //	GET /api/campaigns/{id}/assets/{assetId}/file
 //
 // The DM who owns the campaign may fetch any image in their library. A guest
-// may fetch only the map of the scene shared in the live session, and only
-// while it is shared. Everything else is 404, whether or not it exists.
+// may fetch only the shared scene's map and the images of its visible tokens,
+// while the session is live. Everything else is 404, whether or not it exists.
 type FileHandler struct {
 	h      *Handler
 	assets *asset.Store
@@ -44,8 +44,8 @@ func (f *FileHandler) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	owner := id.dmID
 	if id.role == RoleGuest {
-		dmID, shared, ok := f.h.hub.SharedMap(campaignID)
-		if !ok || shared != assetID {
+		dmID, ok := f.h.hub.GuestAsset(campaignID, assetID)
+		if !ok {
 			httpapi.NotFound(w)
 			return
 		}

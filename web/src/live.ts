@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { isRecord, parseSceneMap, type Scene } from './api.ts';
+import { isRecord, parseSceneMap, parseToken, type Scene, type Token } from './api.ts';
 
 /** Application WebSocket protocol version this client understands. */
 export const protocolVersion = 2;
@@ -22,7 +22,12 @@ export interface LiveState {
   dmConnected: boolean | null;
   participants: LiveParticipant[];
   /** The battle map the DM shares; null when none, or when not admitted. */
-  scene: Scene | null;
+  scene: SharedScene | null;
+}
+
+/** The shared scene with its tokens (guests receive only visible ones). */
+export interface SharedScene extends Scene {
+  tokens: Token[];
 }
 
 export type LiveStatus =
@@ -35,11 +40,15 @@ export type LiveStatus =
   | 'not-allowed';
 
 export type LiveCommand =
-  'startSession' | 'endSession' | 'getSnapshot' | 'shareScene' | 'stopSharing';
+  'startSession' | 'endSession' | 'getSnapshot' | 'shareScene' | 'stopSharing' | 'moveToken';
 
 /** Extra command fields: shareScene requires sceneId. */
 export interface LiveCommandParams {
   sceneId?: string;
+  /** moveToken: the token and its new centre in map pixels. */
+  tokenId?: string;
+  x?: number;
+  y?: number;
 }
 
 export class LiveCommandError extends Error {
@@ -75,14 +84,25 @@ export function parseSnapshot(v: unknown): { rev: number; state: LiveState } | n
   if (!Array.isArray(participants)) return null;
   const parsed = participants.map(parseParticipant);
   if (parsed.some((p) => p === null)) return null;
-  let sharedScene: Scene | null = null;
+  let sharedScene: SharedScene | null = null;
   if (scene !== null) {
-    if (!isRecord(scene) || typeof scene.id !== 'string' || typeof scene.name !== 'string') {
+    if (
+      !isRecord(scene) ||
+      typeof scene.id !== 'string' ||
+      typeof scene.name !== 'string' ||
+      !Array.isArray(scene.tokens)
+    ) {
       return null;
     }
     const map = parseSceneMap(scene.map);
-    if (!map) return null;
-    sharedScene = { id: scene.id, name: scene.name, map };
+    const tokens = scene.tokens.map(parseToken);
+    if (!map || tokens.some((t) => t === null)) return null;
+    sharedScene = {
+      id: scene.id,
+      name: scene.name,
+      map,
+      tokens: tokens.filter((t): t is Token => t !== null),
+    };
   }
   return {
     rev: v.rev,

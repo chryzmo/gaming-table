@@ -40,18 +40,29 @@ Every message is a single UTF-8 JSON text frame.
 | `endSession` | DM | Ends the session; guests return to the waiting room, and sharing stops. Idempotent. |
 | `shareScene` | DM | Shows one of the campaign's scenes to everyone (`sceneId` required). Replaces any shared scene. Guests see it once admitted. |
 | `stopSharing` | DM | Stops showing the shared scene. Idempotent. |
+| `moveToken` | anyone admitted | Moves a token of the shared scene to (`x`, `y`), its new centre in map pixels. Guests may move only visible tokens. Send the final position once a drag ends, not intermediate ones. |
 
 ```json
 { "type": "shareScene", "requestId": "r2", "sceneId": "…" }
+{ "type": "moveToken", "requestId": "r3", "tokenId": "…", "x": 812.5, "y": 440 }
 ```
 
 `requestId` is required: 1–64 characters of `A-Z a-z 0-9 _ -`. `sceneId` is
-required by `shareScene` and refused on every other command. Unknown fields
-are rejected.
+required by `shareScene`, and `tokenId`, `x` and `y` by `moveToken`; each is
+refused on every other command. Unknown fields are rejected.
 
-Scenes are created, renamed and deleted over REST
-(`/api/campaigns/{id}/scenes`). Renaming a shared scene updates everyone's
-snapshot; deleting it stops sharing it.
+**Moves.** The server checks the token is on the shared scene (and visible,
+for guests) and that the centre is on the map (`0 ≤ x ≤ width`,
+`0 ≤ y ≤ height`, edges included). It stores the position, then sends
+everyone a snapshot, then the result. Moves are applied in the order they
+arrive, so the last accepted move wins. A client shows its own drag at once
+and keeps that local position until the result or error arrives; the
+snapshot then holds the authoritative position.
+
+Scenes and tokens are created, edited and deleted over REST
+(`/api/campaigns/{id}/scenes`, `…/scenes/{sceneId}/tokens`), by the DM only.
+Editing the shared scene or its tokens updates everyone's snapshot; deleting
+the scene stops sharing it.
 
 ### Server to client
 
@@ -73,7 +84,13 @@ received on the same connection.
     "scene": {
       "id": "…",
       "name": "The Old Mill",
-      "map": { "assetId": "…", "width": 4096, "height": 3072 }
+      "map": { "assetId": "…", "width": 4096, "height": 3072 },
+      "tokens": [
+        {
+          "id": "…", "label": "Goblin", "color": "green", "assetId": null,
+          "x": 812.5, "y": 440, "size": 120, "hidden": false
+        }
+      ]
     }
   }
 }
@@ -86,6 +103,11 @@ The `state` fields:
   are the image's pixels, which are also the map's coordinates. Everyone
   fetches the image from `/api/campaigns/{id}/assets/{assetId}/file`; a guest
   may fetch it only while it is shared in the live session.
+- `scene.tokens` are in drawing order (later on top). `x` and `y` are a
+  token's centre and `size` its diameter, in map pixels; `assetId` is an image
+  shown instead of the coloured disc, or `null`. **Guests never receive hidden
+  tokens**, not even their IDs, and may fetch only visible tokens' images.
+  The DM receives every token, with `hidden`.
 - A guest who is not admitted gets `participants: []`, `dmConnected: null` and
   `scene: null`. Waiting guests learn nothing about the campaign beyond their
   own status.
@@ -101,7 +123,8 @@ Any resulting snapshot is sent before the result.
 | `invalid_message` | Not a single JSON object, unknown fields, or an invalid `requestId` |
 | `unknown_type` | Unknown command type |
 | `forbidden` | The role may not perform this command |
-| `not_found` | The scene is not one of this campaign's |
+| `not_found` | The scene is not one of this campaign's, or the token is not on the shared scene or not visible to the sender |
+| `invalid_position` | The token's centre would be off the map |
 | `unauthorized` | Authorization no longer holds; the connection then closes with 4003 |
 | `internal` | Server error |
 

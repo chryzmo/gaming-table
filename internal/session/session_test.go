@@ -66,7 +66,7 @@ func newEnvWithMedia(t *testing.T, lk *media.Client) *env {
 	sceneH := tabletop.NewHandler(sceneStore, logger, authH.RequireDM)
 	liveH.UseScenes(sceneStore)
 	sceneH.OnDeleted(hub.SceneDeleted)
-	sceneH.OnChanged(hub.SceneChanged)
+	sceneH.OnChanged(hub.SceneUpdated)
 	handler, err := server.New(server.Options{Logger: logger, DB: db, APIs: []server.API{
 		authH, campH, guestH, liveH, NewMediaHandler(liveH, lk),
 		asset.NewHandler(assetStore, logger, authH.RequireDM), sceneH, NewFileHandler(liveH, assetStore),

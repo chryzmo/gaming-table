@@ -25,6 +25,7 @@ const (
 	CmdEndSession   = "endSession"
 	CmdShareScene   = "shareScene"
 	CmdStopSharing  = "stopSharing"
+	CmdMoveToken    = "moveToken"
 )
 
 // Command is a client message. RequestID (1-64 characters of [A-Za-z0-9_-])
@@ -34,6 +35,11 @@ type Command struct {
 	RequestID string `json:"requestId"`
 	// SceneID is required by shareScene and not allowed otherwise.
 	SceneID string `json:"sceneId,omitempty"`
+	// TokenID, X and Y are required by moveToken and not allowed otherwise.
+	// X and Y are the token's new centre in map pixels.
+	TokenID string   `json:"tokenId,omitempty"`
+	X       *float64 `json:"x,omitempty"`
+	Y       *float64 `json:"y,omitempty"`
 }
 
 // Server message types.
@@ -72,6 +78,8 @@ type SharedScene struct {
 	ID   string       `json:"id"`
 	Name string       `json:"name"`
 	Map  tabletop.Map `json:"map"`
+	// Tokens in drawing order; guests receive only visible ones.
+	Tokens []tabletop.Token `json:"tokens"`
 }
 
 // Role is a participant's role in a campaign.

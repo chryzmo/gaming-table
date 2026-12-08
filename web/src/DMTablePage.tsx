@@ -64,7 +64,7 @@ export function DMTablePage() {
 function DMTable({ campaign }: { campaign: Campaign }) {
   const navigate = useNavigate();
   const campaignPath = `/campaigns/${encodeURIComponent(campaign.id)}`;
-  const { status, state, run, busy, error } = useDMLiveSession(campaign.id);
+  const { status, state, run, send, busy, error } = useDMLiveSession(campaign.id);
   const [confirmingEnd, setConfirmingEnd] = useState(false);
   const [removing, setRemoving] = useState<{ id: string; displayName: string } | null>(null);
   const peopleRef = useRef<HTMLButtonElement>(null);
@@ -95,6 +95,7 @@ function DMTable({ campaign }: { campaign: Campaign }) {
         shared={state.scene}
         live={live}
         run={run}
+        move={(tokenId, x, y) => send('moveToken', { tokenId, x, y })}
         onClose={closeMap}
       />
     ) : null;

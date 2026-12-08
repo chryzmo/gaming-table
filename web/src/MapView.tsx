@@ -1,4 +1,14 @@
-import { useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 
 /** Placement of the map: screen = map * scale + (x, y), in CSS pixels. */
 export interface View {
@@ -59,6 +69,12 @@ export function zoomAt(
 
 type Load = 'loading' | 'loaded' | 'failed';
 
+/** What a parent may ask the map. */
+export interface MapViewHandle {
+  /** The map point at the centre of the screen, clamped to the map. */
+  centre: () => { x: number; y: number };
+}
+
 /**
  * Shows a map image that each person pans and zooms on their own screen:
  * drag or arrow keys to pan, the wheel, pinch, +/− or the buttons to zoom,
@@ -69,12 +85,20 @@ export function MapView({
   width,
   height,
   label,
+  children,
+  viewRef,
 }: {
   src: string;
   width: number;
   height: number;
   /** Accessible name, e.g. the scene's name. */
   label: string;
+  /**
+   * Content on the map (tokens), positioned in map pixels. It receives the
+   * current scale (screen pixels per map pixel).
+   */
+  children?: (scale: number) => ReactNode;
+  viewRef?: RefObject<MapViewHandle | null>;
 }) {
   const boxRef = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState<Size>({ width: 0, height: 0 });
@@ -109,6 +133,15 @@ export function MapView({
   }, []);
 
   const current: View | null = box.width > 0 ? (view ?? fitView(map, box)) : null;
+
+  useImperativeHandle(viewRef, () => ({
+    centre: () => {
+      if (!current) return { x: width / 2, y: height / 2 };
+      const x = (box.width / 2 - current.x) / current.scale;
+      const y = (box.height / 2 - current.y) / current.scale;
+      return { x: Math.min(width, Math.max(0, x)), y: Math.min(height, Math.max(0, y)) };
+    },
+  }));
 
   const update = useCallback(
     (fn: (v: View) => View) => {
@@ -235,12 +268,14 @@ export function MapView({
           style={{
             width,
             height,
+            // Lets content keep a constant on-screen size, e.g. outlines.
+            ['--map-scale' as string]: current?.scale ?? 1,
             // Until the box is measured the image loads unseen.
             ...(current
               ? {
                   transform: `translate(${String(current.x)}px, ${String(current.y)}px) scale(${String(current.scale)})`,
                 }
-              : { visibility: 'hidden' }),
+              : { opacity: 0 }),
           }}
         >
           <img
@@ -256,6 +291,7 @@ export function MapView({
               setLoad('failed');
             }}
           />
+          {children?.(current?.scale ?? 1)}
         </div>
         {load !== 'loaded' && (
           <p className="map-status" role={load === 'failed' ? 'alert' : 'status'}>
