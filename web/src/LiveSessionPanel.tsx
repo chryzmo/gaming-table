@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, getCampaign } from './api.ts';
 import { ConfirmDialog } from './ConfirmDialog.tsx';
 import { LazyCallPanel as CallPanel } from './LazyCallPanel.tsx';
@@ -9,8 +9,17 @@ function formatTime(iso: string | null): string {
   return iso ? new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
 }
 
-/** DM controls for the live session: start/end and who is connected. */
-export function LiveSessionPanel({ campaignId }: { campaignId: string }) {
+/**
+ * DM controls for the live session: start/end and who is connected.
+ * onConnectedGuests receives the IDs of connected players whenever they change.
+ */
+export function LiveSessionPanel({
+  campaignId,
+  onConnectedGuests,
+}: {
+  campaignId: string;
+  onConnectedGuests?: (guestIds: string[]) => void;
+}) {
   const checkAccess = useCallback(
     () =>
       getCampaign(campaignId).then(
@@ -23,6 +32,10 @@ export function LiveSessionPanel({ campaignId }: { campaignId: string }) {
     [campaignId],
   );
   const { status, state, send } = useLiveSession(campaignId, checkAccess);
+  const connectedKey = (state?.participants ?? []).map((p) => p.guestId).join(',');
+  useEffect(() => {
+    onConnectedGuests?.(connectedKey === '' ? [] : connectedKey.split(','));
+  }, [connectedKey, onConnectedGuests]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmingEnd, setConfirmingEnd] = useState(false);

@@ -5,9 +5,32 @@ import { ConfirmDialog } from './ConfirmDialog.tsx';
 type PanelState =
   { status: 'loading' } | { status: 'error' } | { status: 'ready'; guests: Guest[] };
 
-/** Players (guest identities) who joined the campaign, with removal. */
-export function PlayersPanel({ campaignId }: { campaignId: string }) {
+/**
+ * Players (guest identities) who joined the campaign, with removal. The list
+ * reloads when a connected player (from the live session) isn't in it yet.
+ */
+export function PlayersPanel({
+  campaignId,
+  connectedGuestIds = [],
+}: {
+  campaignId: string;
+  connectedGuestIds?: string[];
+}) {
   const [state, setState] = useState<PanelState>({ status: 'loading' });
+  // Newcomers are detected during render; each new set triggers one reload.
+  const unknown =
+    state.status === 'ready'
+      ? connectedGuestIds
+          .filter((id) => !state.guests.some((g) => g.id === id))
+          .sort()
+          .join(',')
+      : '';
+  const [reloadedFor, setReloadedFor] = useState('');
+  const [generation, setGeneration] = useState(0);
+  if (unknown !== '' && unknown !== reloadedFor) {
+    setReloadedFor(unknown);
+    setGeneration((g) => g + 1);
+  }
   const [removing, setRemoving] = useState<Guest | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
 
@@ -24,7 +47,7 @@ export function PlayersPanel({ campaignId }: { campaignId: string }) {
     return () => {
       cancelled = true;
     };
-  }, [campaignId]);
+  }, [campaignId, generation]);
 
   return (
     <section aria-labelledby="players-heading" className="panel stack">

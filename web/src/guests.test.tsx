@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppRoutes } from './App.tsx';
+import { PlayersPanel } from './PlayersPanel.tsx';
 import { SessionProvider } from './session.tsx';
 
 const urlOf = (input: RequestInfo | URL) =>
@@ -192,5 +193,47 @@ describe('campaign invitation and players', () => {
         ([url, init]) => url === '/api/campaigns/c1/guests/g1' && init?.method === 'DELETE',
       ),
     ).toBe(true);
+  });
+});
+
+describe('players panel', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('picks up a newly connected player without a reload', async () => {
+    const pike = { ...grog, id: 'g2', displayName: 'Pike' };
+    let guests = [grog];
+    const fetchSpy = mockServer({
+      'GET /api/campaigns/c1/guests': () => Response.json({ guests }),
+    });
+    const { rerender } = render(<PlayersPanel campaignId="c1" connectedGuestIds={['g1']} />);
+    const list = await screen.findByRole('list', { name: 'Players' });
+    expect(within(list).getAllByRole('listitem')).toHaveLength(1);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+    // Pike joins and connects: the panel reloads once and shows them.
+    guests = [grog, pike];
+    rerender(<PlayersPanel campaignId="c1" connectedGuestIds={['g1', 'g2']} />);
+    expect(await within(list).findByText('Pike')).toBeInTheDocument();
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+
+    // Known players connecting or leaving cause no further requests.
+    rerender(<PlayersPanel campaignId="c1" connectedGuestIds={['g2']} />);
+    rerender(<PlayersPanel campaignId="c1" connectedGuestIds={['g1', 'g2']} />);
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not reload repeatedly for a connected player the server no longer lists', async () => {
+    const fetchSpy = mockServer({
+      'GET /api/campaigns/c1/guests': () => Response.json({ guests: [grog] }),
+    });
+    render(<PlayersPanel campaignId="c1" connectedGuestIds={['g1', 'gone']} />);
+    await screen.findByRole('list', { name: 'Players' });
+    await vi.waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+    });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
   });
 });
