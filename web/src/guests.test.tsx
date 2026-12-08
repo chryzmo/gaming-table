@@ -66,12 +66,13 @@ describe('join page', () => {
     });
     const user = userEvent.setup();
     renderAt('/join');
-    expect(await screen.findByText(/You’re invited to/)).toHaveTextContent('Curse of the Mists');
+    expect(await screen.findByText(/You’re invited to/)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Curse of the Mists' })).toBeInTheDocument();
     expect(window.location.hash).toBe('');
     expect(window.location.href).not.toContain(secret);
 
     await user.type(screen.getByLabelText('Your display name'), 'Grog');
-    await user.click(screen.getByRole('button', { name: 'Join' }));
+    await user.click(screen.getByRole('button', { name: 'Join the table' }));
     expect(await screen.findByRole('heading', { name: 'Waiting room' })).toBeInTheDocument();
     const join = fetchSpy.mock.calls.find(([url]) => url === '/api/join');
     expect(join?.[1]?.body).toBe(JSON.stringify({ secret, displayName: 'Grog' }));
@@ -87,7 +88,7 @@ describe('join page', () => {
     renderAt('/join');
     expect(await screen.findByText(/Welcome back to/)).toBeInTheDocument();
     expect(screen.getByLabelText('Your display name')).toHaveValue('Grog');
-    expect(screen.getByRole('button', { name: 'Continue' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Join the table' })).toBeEnabled();
   });
 
   it('explains an invalid or revoked link', async () => {
@@ -114,7 +115,7 @@ describe('join page', () => {
     const user = userEvent.setup();
     renderAt('/join');
     await user.type(await screen.findByLabelText('Your display name'), 'Grog');
-    await user.click(screen.getByRole('button', { name: 'Join' }));
+    await user.click(screen.getByRole('button', { name: 'Join the table' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/no room for more players/);
   });
 });

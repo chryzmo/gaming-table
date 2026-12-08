@@ -1,6 +1,7 @@
 import { useEffect, useRef, type CSSProperties } from 'react';
 import { useCall, type Call, type CallDeps, type CallTile, type CallTrack } from './call.ts';
 import type { PreviewError } from './devices.ts';
+import { CameraIcon, LeaveIcon, MicIcon } from './icons.tsx';
 
 /** Grid columns for n tiles: as large as possible, up to 8+ people. */
 export function gridColumns(n: number): number {
@@ -103,70 +104,100 @@ const statusText: Partial<Record<Call['status'], string>> = {
   unavailable: 'Voice and video aren’t available on this server.',
 };
 
-/** Conversation mode: large video feeds of everyone in the session. */
-export function ConversationView({ call }: { call: Call }) {
+/** Conversation mode: large video feeds of everyone, with the call's controls. */
+export function ConversationView({
+  call,
+  onLeave,
+}: {
+  call: Call;
+  onLeave?: (() => void) | undefined;
+}) {
   const cols = gridColumns(call.tiles.length);
+  const rows = Math.max(1, Math.ceil(call.tiles.length / cols));
   const text = statusText[call.status];
   const connected = call.status === 'connected';
   return (
-    <section className="conversation stack" aria-label="Voice and video">
-      {text && (
-        <p role="status" className={call.status === 'reconnecting' ? 'notice' : 'hint'}>
-          {text}
-        </p>
-      )}
-      {call.audioBlocked && (
-        <div className="notice button-row start" role="alert">
-          <span>Your browser paused the sound.</span>
-          <button type="button" onClick={call.startAudio}>
-            Turn on sound
-          </button>
-        </div>
-      )}
-      {call.deviceError && (
-        <p role="alert" className="error">
-          Your {call.deviceError.device} is off: {deviceErrorText[call.deviceError.reason]}
-        </p>
-      )}
-      {call.tiles.length > 0 && (
-        <ul
-          className="call-grid"
-          aria-label="Call participants"
-          style={
-            {
-              '--cols': cols,
-              '--cols-narrow': Math.min(cols, 2),
-            } as CSSProperties
-          }
-        >
-          {call.tiles.map((t) => (
-            <Tile key={t.identity} tile={t} />
-          ))}
-        </ul>
-      )}
+    <section className="conversation" aria-label="Voice and video">
+      <div className="call-notices">
+        {text && (
+          <p role="status" className={call.status === 'reconnecting' ? 'notice' : 'hint'}>
+            {text}
+          </p>
+        )}
+        {call.audioBlocked && (
+          <div className="notice button-row start" role="alert">
+            <span>Your browser paused the sound.</span>
+            <button type="button" onClick={call.startAudio}>
+              Turn on sound
+            </button>
+          </div>
+        )}
+        {call.deviceError && (
+          <p role="alert" className="error">
+            Your {call.deviceError.device} is off: {deviceErrorText[call.deviceError.reason]}
+          </p>
+        )}
+      </div>
+      <div className="call-stage">
+        {call.tiles.length > 0 && (
+          <ul
+            className="call-grid"
+            aria-label="Call participants"
+            style={
+              {
+                '--cols': cols,
+                '--rows': rows,
+                // Phones: one column for up to three people, else two.
+                '--cols-narrow': call.tiles.length <= 3 ? 1 : 2,
+              } as CSSProperties
+            }
+          >
+            {call.tiles.map((t) => (
+              <Tile key={t.identity} tile={t} />
+            ))}
+          </ul>
+        )}
+      </div>
       {call.tiles.map((t) =>
         t.audioTrack ? <TrackAudio key={`audio-${t.identity}`} track={t.audioTrack} /> : null,
       )}
-      {call.status !== 'unavailable' && (
-        <div className="button-row start call-controls">
-          <button
-            type="button"
-            className={call.micOn ? 'secondary' : undefined}
-            disabled={!connected}
-            onClick={call.toggleMic}
-          >
-            {call.micOn ? 'Mute microphone' : 'Unmute microphone'}
-          </button>
-          <button
-            type="button"
-            className={call.cameraOn ? 'secondary' : undefined}
-            disabled={!connected}
-            onClick={call.toggleCamera}
-          >
-            {call.cameraOn ? 'Turn camera off' : 'Turn camera on'}
-          </button>
-        </div>
-      )}
+      <div className="control-bar">
+        {call.status !== 'unavailable' && (
+          <>
+            <button
+              type="button"
+              className="round"
+              data-off={!call.micOn}
+              aria-label={call.micOn ? 'Mute microphone' : 'Unmute microphone'}
+              title={call.micOn ? 'Mute microphone' : 'Unmute microphone'}
+              disabled={!connected}
+              onClick={call.toggleMic}
+            >
+              <MicIcon off={!call.micOn} />
+            </button>
+            <button
+              type="button"
+              className="round"
+              data-off={!call.cameraOn}
+              aria-label={call.cameraOn ? 'Turn camera off' : 'Turn camera on'}
+              title={call.cameraOn ? 'Turn camera off' : 'Turn camera on'}
+              disabled={!connected}
+              onClick={call.toggleCamera}
+            >
+              <CameraIcon off={!call.cameraOn} />
+            </button>
+          </>
+        )}
+        {onLeave && (
+          <>
+            <span className="control-divider" aria-hidden="true" />
+            <button type="button" className="leave" onClick={onLeave}>
+              <LeaveIcon />
+              Leave
+            </button>
+          </>
+        )}
+      </div>
     </section>
   );
 }
@@ -175,13 +206,15 @@ export function ConversationView({ call }: { call: Call }) {
 export function CallPanel({
   campaignId,
   active,
+  onLeave,
   deps,
 }: {
   campaignId: string;
   active: boolean;
+  onLeave?: (() => void) | undefined;
   deps?: CallDeps;
 }) {
   const call = useCall(campaignId, active, deps);
   if (!active) return null;
-  return <ConversationView call={call} />;
+  return <ConversationView call={call} onLeave={onLeave} />;
 }

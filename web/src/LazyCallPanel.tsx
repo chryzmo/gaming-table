@@ -6,13 +6,19 @@ const CallPanel = lazy(() =>
   import('./ConversationView.tsx').then((m) => ({ default: m.CallPanel })),
 );
 
-export function LazyCallPanel(props: { campaignId: string; active: boolean }) {
+export function LazyCallPanel(props: {
+  campaignId: string;
+  active: boolean;
+  onLeave?: () => void;
+}) {
   return (
     <Suspense
       fallback={
-        <p role="status" className="hint">
-          Joining voice and video…
-        </p>
+        <div className="conversation">
+          <p role="status" className="hint call-loading">
+            Joining voice and video…
+          </p>
+        </div>
       }
     >
       <CallPanel {...props} />

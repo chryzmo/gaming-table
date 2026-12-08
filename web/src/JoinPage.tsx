@@ -1,5 +1,6 @@
 import { useEffect, useState, type SubmitEvent } from 'react';
 import { useNavigate } from 'react-router';
+import { DeviceCheck } from './DeviceCheck.tsx';
 import {
   ApiError,
   joinCampaign,
@@ -129,10 +130,10 @@ export function JoinPage() {
       const { lookup } = page;
       content = (
         <>
-          <p>
-            {lookup.guest ? 'Welcome back to' : 'You’re invited to'}{' '}
-            <strong>{lookup.campaign.name}</strong>.
-          </p>
+          <div className="stack-tight">
+            <p className="eyebrow">{lookup.guest ? 'Welcome back to' : 'You’re invited to'}</p>
+            <h1>{lookup.campaign.name}</h1>
+          </div>
           <form className="stack" onSubmit={(e) => void handleJoin(e)} noValidate>
             <label>
               Your display name
@@ -152,22 +153,36 @@ export function JoinPage() {
                 {error}
               </p>
             )}
-            <button type="submit" disabled={joining || name.trim() === ''}>
-              {joining ? 'Joining…' : lookup.guest ? 'Continue' : 'Join'}
+            <button
+              type="submit"
+              className="primary large"
+              disabled={joining || name.trim() === ''}
+            >
+              {joining ? 'Joining…' : 'Join the table'}
             </button>
           </form>
           <p className="hint">
-            No account needed. This browser will remember you for this campaign.
+            No account needed. This browser remembers you for this campaign, so next time you go
+            straight in.
           </p>
         </>
+      );
+      return (
+        <main className="split-page">
+          <div className="split-page-body">
+            <div className="split-primary">
+              <DeviceCheck />
+            </div>
+            <div className="split-secondary stack">{content}</div>
+          </div>
+        </main>
       );
     }
   }
 
   return (
     <main className="shell narrow">
-      <h1>Gaming Table</h1>
-      <h2>Join a game</h2>
+      <h1>Join a game</h1>
       {content}
     </main>
   );

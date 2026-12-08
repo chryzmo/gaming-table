@@ -21,6 +21,7 @@ removing a direct dependency. Lockfiles (`go.sum`,
 | Go standard library | BSD-3-Clause | Compiled into the binary |
 | `react`, `react-dom` (+ `scheduler`) | MIT | UI; bundled into `web/dist` |
 | `react-router` (+ `cookie`, `set-cookie-parser`) | MIT | Client-side routing; bundled into `web/dist` |
+| `@fontsource-variable/inter` 5.3.1, `@fontsource-variable/space-grotesk` 5.3.1 | OFL-1.1 | Interface fonts (D38); bundled into `web/dist`, licence texts served from `/licenses/` |
 | `livekit-client` 2.26.2 (+ `@livekit/mutex`, `@livekit/protocol`) | Apache-2.0 | Voice/video client; bundled into `web/dist` |
 | └ `@bufbuild/protobuf` | Apache-2.0 AND BSD-3-Clause | LiveKit signalling messages |
 | └ `webrtc-adapter` | BSD-3-Clause | Browser WebRTC compatibility |

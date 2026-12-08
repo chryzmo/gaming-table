@@ -403,6 +403,33 @@ proxies, and the first other address is the client; entries further left are
 client-supplied and ignored. A malformed entry keeps the proxy's address. The
 remote install sets `127.0.0.1` (Caddy on the same host).
 
+## UI foundation, before M3 (2026-12-08)
+
+**D38. Visual design and screen structure.** The M2 smoke test found the UI
+read as stacked management panels rather than a table to play at. Approved by
+the maintainer from clickable mockups:
+
+- **Look.** Neutral, modern and dark, with one warm amber accent for a hint of
+  evening at the table. Inter for text and Space Grotesk for headings, bundled
+  with the app (`@fontsource-variable`, OFL-1.1) so no page loads anything from
+  a third party. Colours and sizes are tokens at the top of `index.css`.
+- **Preparation and play are separate screens.** The campaign page is for
+  preparation: session status, invitation and players, with rename and delete
+  in a "⋯" menu. The live session runs on a full-screen table
+  (`/campaigns/{id}/table` for the DM, `/play/{id}` for players) with a slim
+  top bar (campaign, live status, people, start/end) and a call control bar.
+- **Joining.** The join page and waiting room show the camera and microphone
+  check beside the invitation, so players check their devices first.
+- **Leaving.** Leave takes the DM back to the preparation page and the session
+  continues. A player who leaves stays connected and can rejoin; a new session
+  puts them back in the call.
+- **Shared content uses modals (M3, M4).** The battle map and shown images
+  open as large modals over the call, leaving the control bar usable, so audio
+  never changes with the view. Sharing opens the modal for everyone; each
+  participant can close it and reopen it from a top-bar button that marks
+  unseen shared content. The battle map modal keeps small video tiles at its
+  side.
+
 ## Open questions for the maintainer
 
 - Final product name (see D1); due before the first public release (M7).

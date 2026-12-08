@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-route
 import { CampaignPage } from './CampaignPage.tsx';
 import { CampaignsPage } from './CampaignsPage.tsx';
 import { DMLayout } from './DMLayout.tsx';
+import { DMTablePage } from './DMTablePage.tsx';
 import { JoinPage } from './JoinPage.tsx';
 import { LoginPage } from './LoginPage.tsx';
 import { PlayPage } from './PlayPage.tsx';
@@ -40,6 +41,14 @@ export function AppRoutes() {
       <Route path="/login" element={<LoginPage />} />
       <Route path="/join" element={<JoinPage />} />
       <Route path="/play/:campaignId" element={<PlayPage />} />
+      <Route
+        path="/campaigns/:id/table"
+        element={
+          <RequireDM>
+            <DMTablePage />
+          </RequireDM>
+        }
+      />
       <Route
         element={
           <RequireDM>

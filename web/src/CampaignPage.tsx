@@ -12,7 +12,9 @@ import { createErrorMessage } from './CampaignsPage.tsx';
 import { ConfirmDialog } from './ConfirmDialog.tsx';
 import { InvitationPanel } from './InvitationPanel.tsx';
 import { LiveSessionPanel } from './LiveSessionPanel.tsx';
+import { MoreIcon } from './icons.tsx';
 import { PlayersPanel } from './PlayersPanel.tsx';
+import { Popover } from './Popover.tsx';
 
 type PageState =
   | { status: 'loading' }
@@ -90,7 +92,7 @@ function CampaignDetails({
   // Players connected right now (from the live session), so the Players
   // panel can pick up newcomers without a reload.
   const [connectedGuests, setConnectedGuests] = useState<string[]>([]);
-  const deleteButtonRef = useRef<HTMLButtonElement>(null);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
 
   async function handleRename(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -108,7 +110,7 @@ function CampaignDetails({
 
   return (
     <section className="stack">
-      <p>
+      <p className="crumb">
         <Link to="/">← All campaigns</Link>
       </p>
       {editing ? (
@@ -125,7 +127,7 @@ function CampaignDetails({
               }}
             />
           </label>
-          <button type="submit" disabled={saving || name.trim() === ''}>
+          <button type="submit" className="primary" disabled={saving || name.trim() === ''}>
             {saving ? 'Saving…' : 'Save'}
           </button>
           <button
@@ -143,15 +145,42 @@ function CampaignDetails({
       ) : (
         <div className="title-row">
           <h1>{campaign.name}</h1>
-          <button
-            type="button"
-            className="secondary"
-            onClick={() => {
-              setEditing(true);
-            }}
+          <Popover
+            label="Campaign settings"
+            buttonClassName="ghost icon-button"
+            buttonRef={menuButtonRef}
+            align="start"
+            buttonContent={<MoreIcon />}
           >
-            Rename
-          </button>
+            {(close) => (
+              <ul className="menu">
+                <li>
+                  <button
+                    type="button"
+                    className="menu-item"
+                    onClick={() => {
+                      close();
+                      setEditing(true);
+                    }}
+                  >
+                    Rename
+                  </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    className="menu-item danger-text"
+                    onClick={() => {
+                      close();
+                      setConfirmingDelete(true);
+                    }}
+                  >
+                    Delete campaign
+                  </button>
+                </li>
+              </ul>
+            )}
+          </Popover>
         </div>
       )}
       {error && (
@@ -159,20 +188,10 @@ function CampaignDetails({
           {error}
         </p>
       )}
-      <LiveSessionPanel campaignId={campaign.id} onConnectedGuests={setConnectedGuests} />
-      <InvitationPanel campaignId={campaign.id} />
-      <PlayersPanel campaignId={campaign.id} connectedGuestIds={connectedGuests} />
-      <div className="danger-zone">
-        <button
-          ref={deleteButtonRef}
-          type="button"
-          className="danger"
-          onClick={() => {
-            setConfirmingDelete(true);
-          }}
-        >
-          Delete campaign
-        </button>
+      <div className="prep-grid">
+        <LiveSessionPanel campaignId={campaign.id} onConnectedGuests={setConnectedGuests} />
+        <InvitationPanel campaignId={campaign.id} />
+        <PlayersPanel campaignId={campaign.id} connectedGuestIds={connectedGuests} />
       </div>
       {confirmingDelete && (
         <ConfirmDialog
@@ -181,7 +200,7 @@ function CampaignDetails({
           busyLabel="Deleting…"
           errorMessage="Could not delete. Try again."
           danger
-          returnFocusTo={deleteButtonRef}
+          returnFocusTo={menuButtonRef}
           onClose={() => {
             setConfirmingDelete(false);
           }}

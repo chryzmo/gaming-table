@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test';
-import { e2eDM, mediaE2E, signIn, uniqueName } from './fixtures.ts';
+import { e2eDM, goToTable, mediaE2E, removeAtTable, signIn, uniqueName } from './fixtures.ts';
 
 // Voice and video through a real LiveKit server (started by scripts/e2e.sh),
 // with Chromium's fake camera (test pattern) and microphone (a steady tone).
@@ -66,7 +66,7 @@ async function guestJoins(browser: Browser, link: string, displayName: string, c
   await instrumentWebRTC(page);
   await page.goto(link);
   await page.getByLabel('Your display name').fill(displayName);
-  await page.getByRole('button', { name: 'Join' }).click();
+  await page.getByRole('button', { name: 'Join the table' }).click();
   await expect(page.getByRole('heading', { name: 'Waiting room' })).toBeVisible();
   if (!camera) await page.getByLabel('Turn my camera on').uncheck();
   return { context, page };
@@ -100,8 +100,8 @@ test('the DM and guests talk in conversation mode', async ({ page, browser }) =>
   // No media before admission.
   for (const g of [grog, pike]) await expect(callTiles(g.page)).toHaveCount(0);
 
-  const live = page.getByRole('region', { name: 'Live session' });
-  await live.getByRole('button', { name: 'Start session' }).click();
+  await goToTable(page);
+  await page.getByRole('button', { name: 'Start session' }).click();
 
   // Everyone sees everyone, the game master first.
   for (const p of [page, grog.page, pike.page]) {
@@ -165,8 +165,7 @@ test('the DM and guests talk in conversation mode', async ({ page, browser }) =>
   await expectVideo(tile(grog.page, 'Game master'));
 
   // Removing a guest takes them out of the call.
-  await page.getByRole('button', { name: 'Remove Pike' }).click();
-  await page.getByRole('alertdialog').getByRole('button', { name: 'Remove player' }).click();
+  await removeAtTable(page, 'Pike');
   await expect(
     pike.page.getByRole('heading', { name: 'You’ve been removed from this game' }),
   ).toBeVisible();
@@ -174,7 +173,7 @@ test('the DM and guests talk in conversation mode', async ({ page, browser }) =>
   await expect(callTiles(page).getByRole('listitem')).toHaveCount(2);
 
   // Ending the session ends the call.
-  await live.getByRole('button', { name: 'End session' }).click();
+  await page.getByRole('button', { name: 'End session' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'End session' }).click();
   await expect(grog.page.getByRole('heading', { name: 'Waiting room' })).toBeVisible();
   await expect(callTiles(grog.page)).toHaveCount(0);
