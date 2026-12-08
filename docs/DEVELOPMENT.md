@@ -12,7 +12,13 @@
 | gitleaks | 8.30.1 | Secret scanner; `make tools` installs it (checksum-verified) |
 | Docker + Compose v2 | recent | Needed only for container builds and `make up` |
 
-No CGO toolchain is needed: SQLite uses the pure-Go `modernc.org/sqlite` driver.
+The application needs no CGO toolchain: SQLite uses the pure-Go
+`modernc.org/sqlite` driver. `make test` runs Go's race detector, which does
+need a C compiler (gcc). Linux distributions usually have one; see below for
+Windows.
+
+Linux (including WSL) and native Windows are both supported for development
+(D43 in [DECISIONS.md](DECISIONS.md)).
 
 First-time setup:
 
@@ -26,6 +32,34 @@ the tools.
 
 On a fresh Linux machine Playwright may also need system libraries:
 `cd web && sudo npx playwright install-deps chromium`.
+
+### Native Windows
+
+Run every `make` target and script from **Git Bash** (it comes with Git for
+Windows). The Makefile, scripts and Git hooks are bash; PowerShell and cmd are
+not supported for them. Install the prerequisites, for example with winget:
+
+| Tool | How |
+|---|---|
+| Go, Git for Windows | Official installers |
+| Node.js 24 | Official installer, winget `OpenJS.NodeJS.24`, or a version manager |
+| GNU Make | `winget install ezwinports.make` |
+| gcc (race detector) | `winget install BrechtSanders.WinLibs.POSIX.UCRT`, then see below |
+| Docker Desktop | Linux containers (the default) |
+| golangci-lint, gitleaks | `make tools`, from Git Bash |
+
+Open a new terminal after installing so `PATH` updates. Install dependencies
+with `npm ci` under Node 24: under an older Node, npm silently skips the native
+Windows build of the bundler, and Vitest and Vite fail at startup.
+
+MinGW's gcc cannot link from a path that contains a space. If your user name
+has one (as in `C:\Users\First Last`), winget's install location fails with
+`ld.exe: cannot find C:/Users/First`. Copy the toolchain's `mingw64` folder to
+a path without spaces (a junction is not enough, because gcc resolves it), for
+example `C:\tools\mingw64`, and put `C:\tools\mingw64\bin` on your `PATH`.
+
+`make e2e` works with Docker Desktop: `scripts/e2e.sh` detects it and
+publishes LiveKit's ports on loopback instead of using host networking.
 
 ## Running locally
 
@@ -220,9 +254,16 @@ one-off credentials (never written to disk), on loopback ports 7890-7891 and
 UDP 51000-51049 with host networking, runs Playwright, then removes the
 container. Pass Playwright arguments through, for example
 `scripts/e2e.sh e2e/call.spec.ts`. When tests fail it prints LiveKit's log; set
-`GT_E2E_LIVEKIT_LOG_LEVEL=debug` for more detail. Host networking needs a Linux
-Docker engine (Linux, WSL or CI). Without Docker, or with `GT_E2E_MEDIA=0`, the
-voice/video tests are skipped; in CI they are required.
+`GT_E2E_LIVEKIT_LOG_LEVEL=debug` for more detail. On a Linux Docker engine
+(Linux, WSL, CI) LiveKit uses host networking. On Docker Desktop (Windows,
+macOS) the script instead publishes its ports on loopback, advertises
+`127.0.0.1` to browsers and sends webhooks to `host.docker.internal`. It also
+runs two Playwright workers there, because more parallel browsers made
+timing-sensitive tests fail at random; set `GT_E2E_WORKERS` to change it. Without
+Docker, or with `GT_E2E_MEDIA=0`, the voice/video tests are skipped; in CI they
+are required. Several other tests then fail as well, because they forbid
+browser console errors and the media token request returns 503 when voice and
+video are off.
 
 ### End-to-end tests against a Compose stack
 
@@ -264,7 +305,7 @@ internal/storage/migrations/  Embedded, versioned SQL migrations
 api/openapi.yaml          HTTP API contract (keep in sync with the handlers)
 api/realtime.md           Application WebSocket protocol
 .githooks/                Git hooks (pre-commit, commit-msg); enabled by make hooks
-scripts/                  Tool installer and hook regression tests
+scripts/                  Tool installer, dev and e2e helpers, hook regression tests
 web/                      React + TypeScript frontend (Vite)
 web/src/                  Application source and Vitest unit tests
 web/e2e/                  Playwright end-to-end tests

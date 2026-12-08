@@ -20,23 +20,42 @@ app_port="${GT_E2E_PORT:-4180}"
 if [[ "${GT_E2E_MEDIA:-1}" != "0" ]] && docker info >/dev/null 2>&1; then
   key="e2e$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')"
   secret="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
+  # Docker Desktop (Windows, macOS) runs containers in a VM, so host
+  # networking does not reach this machine's loopback. There LiveKit's ports
+  # are published on loopback instead, browsers are told to use 127.0.0.1,
+  # and webhooks reach the test server through host.docker.internal.
+  if [[ "$(docker info --format '{{.OperatingSystem}}' 2>/dev/null)" == "Docker Desktop" ]]; then
+    bind="0.0.0.0"
+    node_ip="
+  node_ip: 127.0.0.1"
+    app_host="host.docker.internal"
+    network=(-p "127.0.0.1:${port}:${port}" -p "127.0.0.1:$((port + 1)):$((port + 1))"
+      -p "127.0.0.1:51000-51049:51000-51049/udp")
+    # Media through Docker Desktop's port forwarding is costly; with more
+    # parallel browsers, timing-sensitive tests fail at random.
+    export GT_E2E_WORKERS="${GT_E2E_WORKERS:-2}"
+  else
+    bind="127.0.0.1" node_ip="" app_host="127.0.0.1" network=(--network host)
+  fi
   config="port: ${port}
-bind_addresses: [127.0.0.1]
+bind_addresses: [${bind}]
 rtc:
   tcp_port: $((port + 1))
   port_range_start: 51000
   port_range_end: 51049
-  use_external_ip: false
+  use_external_ip: false${node_ip}
   # Never hand browsers third-party STUN servers (LiveKit's default).
   stun_servers: [127.0.0.1:3478]
 webhook:
   api_key: ${key}
-  urls: [http://127.0.0.1:${app_port}/api/livekit/webhook]
+  urls: [http://${app_host}:${app_port}/api/livekit/webhook]
 logging:
   level: ${GT_E2E_LIVEKIT_LOG_LEVEL:-warn}"
   trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
-  LIVEKIT_KEYS="${key}: ${secret}" LIVEKIT_CONFIG="$config" \
-    docker run -d --rm --name "$name" --network host --user 65532:65532 \
+  # MSYS_NO_PATHCONV stops Git Bash on Windows rewriting /tmp into a Windows
+  # path; it has no effect elsewhere.
+  MSYS_NO_PATHCONV=1 LIVEKIT_KEYS="${key}: ${secret}" LIVEKIT_CONFIG="$config" \
+    docker run -d --rm --name "$name" "${network[@]}" --user 65532:65532 \
     --read-only --tmpfs /tmp --security-opt no-new-privileges --cap-drop ALL \
     -e LIVEKIT_KEYS -e LIVEKIT_CONFIG "$image" >/dev/null
   for _ in $(seq 1 60); do

@@ -124,7 +124,14 @@ func TestPanicRecovery(t *testing.T) {
 
 func writeWebDir(t *testing.T) string {
 	t.Helper()
-	dir := t.TempDir()
+	// Not t.TempDir: the handler keeps the directory open for its lifetime
+	// (os.Root), and Windows refuses to delete an open directory, which
+	// t.TempDir reports as a failure. Removal is best effort instead.
+	dir, err := os.MkdirTemp("", "gt-web-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	files := map[string]string{
 		"index.html":        "<!doctype html><title>app</title>",
 		"assets/app-abc.js": "console.log(1)",

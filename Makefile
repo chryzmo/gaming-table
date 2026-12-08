@@ -5,7 +5,8 @@ SHELL := /bin/bash
 .DEFAULT_GOAL := help
 
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
-GOBIN := $(shell go env GOPATH)/bin
+# Forward slashes so the path also works in Git Bash on Windows (no-op elsewhere).
+GOBIN := $(subst \,/,$(shell go env GOPATH))/bin
 GOLANGCI_LINT ?= $(shell command -v golangci-lint 2>/dev/null || echo $(GOBIN)/golangci-lint)
 GOLANGCI_LINT_VERSION := v2.15.0
 GITLEAKS ?= $(shell command -v gitleaks 2>/dev/null || echo $(GOBIN)/gitleaks)
@@ -25,8 +26,8 @@ setup: hooks ## Install frontend dependencies, the Playwright browser and Git ho
 
 .PHONY: tools
 tools: ## Install golangci-lint and gitleaks (pinned versions) into GOPATH/bin
-	curl -sSfL https://golangci-lint.run/install.sh | sh -s -- -b $(GOBIN) $(GOLANGCI_LINT_VERSION)
-	scripts/install-gitleaks.sh $(GOBIN)
+	curl -sSfL https://golangci-lint.run/install.sh | sh -s -- -b "$(GOBIN)" $(GOLANGCI_LINT_VERSION)
+	scripts/install-gitleaks.sh "$(GOBIN)"
 
 .PHONY: hooks
 hooks: ## Enable the repository's Git hooks (.githooks/pre-commit)
@@ -78,8 +79,8 @@ check: secrets lint test test-hooks build e2e ## Run everything CI runs (except 
 
 .PHONY: secrets
 secrets: ## Scan the full Git history and working tree for secrets (gitleaks)
-	$(GITLEAKS) git --redact --no-banner .
-	$(GITLEAKS) dir --redact --no-banner .
+	"$(GITLEAKS)" git --redact --no-banner .
+	"$(GITLEAKS)" dir --redact --no-banner .
 
 .PHONY: test-hooks
 test-hooks: ## Run the pre-commit hook regression tests
@@ -93,7 +94,7 @@ lint-go:
 	@unformatted="$$(gofmt -l cmd internal)"; if [ -n "$$unformatted" ]; then echo "gofmt needed:"; echo "$$unformatted"; exit 1; fi
 	go mod tidy -diff
 	go vet ./...
-	$(GOLANGCI_LINT) run ./...
+	"$(GOLANGCI_LINT)" run ./...
 
 .PHONY: lint-web
 lint-web:
@@ -104,7 +105,7 @@ lint-web:
 .PHONY: fmt
 fmt: ## Format Go and frontend sources
 	gofmt -w cmd internal
-	$(GOLANGCI_LINT) fmt ./...
+	"$(GOLANGCI_LINT)" fmt ./...
 	$(NPM) run format
 
 .PHONY: test
