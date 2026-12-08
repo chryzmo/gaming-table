@@ -430,6 +430,39 @@ the maintainer from clickable mockups:
   unseen shared content. The battle map modal keeps small video tiles at its
   side.
 
+## M3: Tabletop (2026-12-08)
+
+**D39. Image library.** Uploads belong to the DM, not a campaign, so one map
+or token can be used in any of their campaigns (PRODUCT: "reuse assets across
+their campaigns"). Scenes (later slices) refer to library images, so reusing a
+map never shares tokens or visibility.
+
+- **What is accepted.** PNG, JPEG and WebP only, identified from the file's
+  bytes, never its name or declared type; SVG and everything else is refused.
+  At most `GT_MAX_UPLOAD_MB` (default 20 MB) and 8192 pixels on each side
+  (read from the header without decoding the pixels). Each DM has a storage
+  quota (`GT_STORAGE_QUOTA_MB`, default 1 GB) and at most 2000 images; uploads
+  are limited to 120 per DM per hour and four at a time per server.
+- **Privacy.** Before storing, metadata that could identify people or places
+  is removed: JPEG EXIF (location, camera, dates), XMP, IPTC and comments; PNG
+  text, EXIF and timestamps (only display-relevant chunks are kept); WebP EXIF
+  and XMP. A JPEG's orientation is kept, re-written as a minimal EXIF segment,
+  so phone photos stay upright. Pixels are never re-encoded, so quality is
+  unchanged.
+- **Storage.** Files live in `GT_DATA_DIR/assets/` under generated IDs; no
+  client-supplied name reaches the filesystem. A file is written under a
+  temporary name and renamed once recorded; leftover temporary files are
+  removed at startup. Files without a database record are left alone (a
+  restored backup could otherwise lose images).
+- **Delivery.** `GET /api/assets/{id}/file` serves the stored type with
+  `nosniff`, a sandboxing CSP, `Cache-Control: private, no-cache` and a strong
+  ETag: browsers may keep a copy but revalidate, so ended access takes effect
+  at once while repeat loads stay cheap. For now only the owner can fetch;
+  players get images shared with them in a live session (next slices).
+- **No thumbnails.** The library shows full images with lazy loading.
+  Generating thumbnails would mean decoding up to 8192×8192 pixels on the
+  server, too heavy for small hosts.
+
 ## Open questions for the maintainer
 
 - Final product name (see D1); due before the first public release (M7).

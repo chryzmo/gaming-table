@@ -126,11 +126,13 @@ Set through environment variables (see `.env.example`):
 | Variable | Default | Purpose |
 |---|---|---|
 | `GT_ADDR` | `:8080` | HTTP listen address |
-| `GT_DATA_DIR` | `data` | Directory for the SQLite database (and later, assets) |
+| `GT_DATA_DIR` | `data` | Directory for the SQLite database and uploaded images (`assets/`) |
 | `GT_WEB_DIR` | *(empty)* | Compiled frontend directory; empty serves the API only |
 | `GT_COOKIE_SECURE` | `true` | Send cookies only over HTTPS. Set `false` only for plain-HTTP local use (`make dev-server`, `make run` and the local Compose stack do this). |
 | `GT_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
 | `GT_LOG_FORMAT` | `json` | `json` or `text` |
+| `GT_MAX_UPLOAD_MB` | `20` | Largest image upload, 1–200 MB |
+| `GT_STORAGE_QUOTA_MB` | `1024` | Storage for each DM's image library, in MB |
 | `GT_TRUSTED_PROXIES` | *(empty)* | Reverse proxies (IPs or CIDRs, comma-separated) whose `X-Forwarded-For` names the client, e.g. `127.0.0.1` |
 | `GT_LIVEKIT_URL` | *(empty: media off)* | LiveKit WebSocket URL for browsers, e.g. `wss://livekit.example.com` |
 | `GT_LIVEKIT_API_URL` | from `GT_LIVEKIT_URL` | LiveKit HTTP URL as reachable from the server, e.g. `http://livekit:7880` |

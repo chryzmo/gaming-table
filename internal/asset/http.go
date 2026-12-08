@@ -1,0 +1,277 @@
+package asset
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"mime"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/chryzmo/gaming-table/internal/auth"
+	"github.com/chryzmo/gaming-table/internal/httpapi"
+	"github.com/chryzmo/gaming-table/internal/ratelimit"
+)
+
+// Upload throttling.
+const (
+	maxUploadsPerDM   = 120
+	uploadWindow      = time.Hour
+	maxParallelUpload = 4
+	maxFieldBytes     = 1 << 10
+)
+
+// Handler serves the asset library API. Every route requires a signed-in DM.
+type Handler struct {
+	store     *Store
+	logger    *slog.Logger
+	requireDM func(http.Handler) http.Handler
+	uploads   *ratelimit.Counter
+	slots     chan struct{}
+}
+
+// NewHandler returns the asset API. requireDM must reject requests without a
+// valid DM session and place the account in the context (auth.RequireDM).
+func NewHandler(store *Store, logger *slog.Logger, requireDM func(http.Handler) http.Handler) *Handler {
+	return &Handler{
+		store: store, logger: logger, requireDM: requireDM,
+		uploads: ratelimit.New(maxUploadsPerDM, uploadWindow, store.now),
+		slots:   make(chan struct{}, maxParallelUpload),
+	}
+}
+
+// Register adds the asset routes to mux.
+func (h *Handler) Register(mux *http.ServeMux) {
+	route := func(pattern string, fn func(http.ResponseWriter, *http.Request, auth.Account)) {
+		mux.Handle(pattern, h.requireDM(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			dm, ok := auth.DMFromContext(r.Context())
+			if !ok {
+				httpapi.Unauthorized(w)
+				return
+			}
+			fn(w, r, dm)
+		})))
+	}
+	route("GET /api/assets", h.list)
+	route("POST /api/assets", h.upload)
+	route("GET /api/assets/{id}", h.get)
+	route("PATCH /api/assets/{id}", h.update)
+	route("DELETE /api/assets/{id}", h.delete)
+	route("GET /api/assets/{id}/file", h.file)
+}
+
+// ListResponse is the body of GET /api/assets.
+type ListResponse struct {
+	Assets []Asset `json:"assets"`
+	Usage  Usage   `json:"usage"`
+	// MaxUploadBytes is the largest file accepted.
+	MaxUploadBytes int64 `json:"maxUploadBytes"`
+	// MaxDimension is the largest width or height accepted, in pixels.
+	MaxDimension int `json:"maxDimension"`
+}
+
+// UpdateRequest is the body of PATCH /api/assets/{id}.
+type UpdateRequest struct {
+	Kind string `json:"kind"`
+	Name string `json:"name"`
+}
+
+func (h *Handler) list(w http.ResponseWriter, r *http.Request, dm auth.Account) {
+	as, err := h.store.List(r.Context(), dm.ID)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	u, err := h.store.Usage(r.Context(), dm.ID)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpapi.WriteJSON(w, http.StatusOK, ListResponse{
+		Assets: as, Usage: u, MaxUploadBytes: h.store.limits.MaxUploadBytes, MaxDimension: MaxDimension,
+	})
+}
+
+func (h *Handler) get(w http.ResponseWriter, r *http.Request, dm auth.Account) {
+	a, err := h.store.Get(r.Context(), dm.ID, r.PathValue("id"))
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpapi.WriteJSON(w, http.StatusOK, a)
+}
+
+// upload accepts multipart/form-data with the fields "kind", optional
+// "name" (defaults to the file name) and "file".
+func (h *Handler) upload(w http.ResponseWriter, r *http.Request, dm auth.Account) {
+	if blocked, retry := h.uploads.Blocked(dm.ID); blocked {
+		httpapi.TooManyRequests(w, retry, "too many uploads; try again later")
+		return
+	}
+	mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if mt != "multipart/form-data" {
+		httpapi.WriteError(w, http.StatusUnsupportedMediaType, "unsupported_media_type", "expected multipart/form-data")
+		return
+	}
+	select {
+	case h.slots <- struct{}{}:
+		defer func() { <-h.slots }()
+	case <-r.Context().Done():
+		return
+	}
+	h.uploads.Add(dm.ID)
+
+	r.Body = http.MaxBytesReader(w, r.Body, h.store.limits.MaxUploadBytes+64<<10)
+	mr, err := r.MultipartReader()
+	if err != nil {
+		httpapi.WriteError(w, http.StatusBadRequest, "invalid_request", "malformed upload")
+		return
+	}
+	var kind, name, filename string
+	var data []byte
+	for {
+		part, err := mr.NextPart()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			h.uploadReadError(w, err)
+			return
+		}
+		switch part.FormName() {
+		case "kind", "name":
+			v, err := io.ReadAll(io.LimitReader(part, maxFieldBytes+1))
+			if err != nil || len(v) > maxFieldBytes {
+				httpapi.WriteError(w, http.StatusBadRequest, "invalid_request", "malformed upload")
+				return
+			}
+			if part.FormName() == "kind" {
+				kind = string(v)
+			} else {
+				name = string(v)
+			}
+		case "file":
+			if data != nil {
+				httpapi.WriteError(w, http.StatusBadRequest, "invalid_request", "upload one file at a time")
+				return
+			}
+			filename = part.FileName()
+			data, err = io.ReadAll(io.LimitReader(part, h.store.limits.MaxUploadBytes+1))
+			if err != nil {
+				h.uploadReadError(w, err)
+				return
+			}
+			if data == nil {
+				data = []byte{}
+			}
+		}
+		_ = part.Close()
+	}
+	if data == nil {
+		httpapi.WriteError(w, http.StatusBadRequest, "invalid_request", "no file uploaded")
+		return
+	}
+	if strings.TrimSpace(name) == "" {
+		name = NameFromFilename(filename)
+	}
+	a, err := h.store.Create(r.Context(), dm.ID, kind, name, bytes.NewReader(data))
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	h.logger.InfoContext(r.Context(), "asset uploaded", "dm_id", dm.ID, "asset_id", a.ID, "kind", a.Kind, "bytes", a.Bytes)
+	httpapi.WriteJSON(w, http.StatusCreated, a)
+}
+
+func (h *Handler) uploadReadError(w http.ResponseWriter, err error) {
+	var tooBig *http.MaxBytesError
+	if errors.As(err, &tooBig) {
+		h.writeTooLarge(w)
+		return
+	}
+	httpapi.WriteError(w, http.StatusBadRequest, "invalid_request", "malformed upload")
+}
+
+func (h *Handler) writeTooLarge(w http.ResponseWriter) {
+	httpapi.WriteError(w, http.StatusRequestEntityTooLarge, "file_too_large",
+		fmt.Sprintf("the file is larger than %d MB", h.store.limits.MaxUploadBytes>>20))
+}
+
+func (h *Handler) update(w http.ResponseWriter, r *http.Request, dm auth.Account) {
+	var req UpdateRequest
+	if !httpapi.DecodeJSON(w, r, &req) {
+		return
+	}
+	a, err := h.store.Update(r.Context(), dm.ID, r.PathValue("id"), req.Kind, req.Name)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpapi.WriteJSON(w, http.StatusOK, a)
+}
+
+func (h *Handler) delete(w http.ResponseWriter, r *http.Request, dm auth.Account) {
+	id := r.PathValue("id")
+	if err := h.store.Delete(r.Context(), dm.ID, id); err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	h.logger.InfoContext(r.Context(), "asset deleted", "dm_id", dm.ID, "asset_id", id)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// file serves the image bytes. Responses may be kept only by the browser and
+// must be revalidated, so access that ends (for example a removed player,
+// later) stops working at once; the ETag keeps revalidation cheap.
+func (h *Handler) file(w http.ResponseWriter, r *http.Request, dm auth.Account) {
+	a, f, err := h.store.Open(r.Context(), dm.ID, r.PathValue("id"))
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	defer func() { _ = f.Close() }()
+	ServeFile(w, r, a, f)
+}
+
+// ServeFile writes an asset's bytes with safe headers. It supports
+// conditional and range requests.
+func ServeFile(w http.ResponseWriter, r *http.Request, a Asset, content io.ReadSeeker) {
+	hd := w.Header()
+	hd.Set("Content-Type", a.MIME)
+	hd.Set("Cache-Control", "private, no-cache")
+	hd.Set("ETag", a.ETag())
+	hd.Set("Content-Disposition", "inline")
+	// Opened directly, the image gets no scripts, styles or other access.
+	hd.Set("Content-Security-Policy", "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox")
+	http.ServeContent(w, r, "", a.UpdatedAt, content)
+}
+
+func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
+	switch {
+	case errors.Is(err, ErrNotFound):
+		httpapi.NotFound(w)
+	case errors.Is(err, ErrInvalidName):
+		httpapi.WriteError(w, http.StatusUnprocessableEntity, "invalid_name", err.Error())
+	case errors.Is(err, ErrInvalidKind):
+		httpapi.WriteError(w, http.StatusUnprocessableEntity, "invalid_kind", err.Error())
+	case errors.Is(err, ErrUnsupportedFormat):
+		httpapi.WriteError(w, http.StatusUnsupportedMediaType, "unsupported_image", err.Error())
+	case errors.Is(err, ErrInvalidImage):
+		httpapi.WriteError(w, http.StatusUnprocessableEntity, "invalid_image", err.Error())
+	case errors.Is(err, ErrDimensions):
+		httpapi.WriteError(w, http.StatusUnprocessableEntity, "image_too_large",
+			fmt.Sprintf("images can be at most %d×%d pixels", MaxDimension, MaxDimension))
+	case errors.Is(err, ErrTooManyBytes):
+		h.writeTooLarge(w)
+	case errors.Is(err, ErrQuota):
+		httpapi.WriteError(w, http.StatusConflict, "quota_exceeded", err.Error())
+	case errors.Is(err, ErrLimitReached):
+		httpapi.WriteError(w, http.StatusConflict, "limit_reached", err.Error())
+	default:
+		h.logger.ErrorContext(r.Context(), "asset request failed", "error", err)
+		httpapi.Internal(w)
+	}
+}

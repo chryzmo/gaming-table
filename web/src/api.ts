@@ -36,7 +36,10 @@ export async function apiRequest(
   body?: unknown,
 ): Promise<unknown> {
   const init: RequestInit = { method, cache: 'no-store', credentials: 'same-origin' };
-  if (body !== undefined) {
+  if (body instanceof FormData) {
+    // The browser sets the multipart Content-Type with its boundary.
+    init.body = body;
+  } else if (body !== undefined) {
     init.headers = { 'Content-Type': 'application/json' };
     init.body = JSON.stringify(body);
   }
@@ -327,3 +330,112 @@ export async function fetchMediaToken(campaignId: string): Promise<MediaToken> {
     await apiRequest('POST', `/api/campaigns/${encodeURIComponent(campaignId)}/media-token`),
   );
 }
+
+/** What an image in the library is for; it only groups the library. */
+export type AssetKind = 'map' | 'token' | 'image';
+export const assetKinds: readonly AssetKind[] = ['map', 'token', 'image'];
+
+/** An image in the DM's library (see api/openapi.yaml). */
+export interface Asset {
+  id: string;
+  kind: AssetKind;
+  name: string;
+  mime: string;
+  width: number;
+  height: number;
+  bytes: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AssetLibrary {
+  assets: Asset[];
+  usage: { bytes: number; quotaBytes: number; count: number; maxCount: number };
+  maxUploadBytes: number;
+  maxDimension: number;
+}
+
+function isAssetKind(v: unknown): v is AssetKind {
+  return v === 'map' || v === 'token' || v === 'image';
+}
+
+export function parseAsset(value: unknown): Asset {
+  if (
+    isRecord(value) &&
+    typeof value.id === 'string' &&
+    isAssetKind(value.kind) &&
+    typeof value.name === 'string' &&
+    typeof value.mime === 'string' &&
+    typeof value.width === 'number' &&
+    typeof value.height === 'number' &&
+    typeof value.bytes === 'number' &&
+    typeof value.createdAt === 'string' &&
+    typeof value.updatedAt === 'string'
+  ) {
+    return {
+      id: value.id,
+      kind: value.kind,
+      name: value.name,
+      mime: value.mime,
+      width: value.width,
+      height: value.height,
+      bytes: value.bytes,
+      createdAt: value.createdAt,
+      updatedAt: value.updatedAt,
+    };
+  }
+  throw new ApiError(0, 'invalid_response', 'unexpected response from server');
+}
+
+export async function listAssets(): Promise<AssetLibrary> {
+  const body = await apiRequest('GET', '/api/assets');
+  if (
+    isRecord(body) &&
+    Array.isArray(body.assets) &&
+    isRecord(body.usage) &&
+    typeof body.usage.bytes === 'number' &&
+    typeof body.usage.quotaBytes === 'number' &&
+    typeof body.usage.count === 'number' &&
+    typeof body.usage.maxCount === 'number' &&
+    typeof body.maxUploadBytes === 'number' &&
+    typeof body.maxDimension === 'number'
+  ) {
+    return {
+      assets: body.assets.map(parseAsset),
+      usage: {
+        bytes: body.usage.bytes,
+        quotaBytes: body.usage.quotaBytes,
+        count: body.usage.count,
+        maxCount: body.usage.maxCount,
+      },
+      maxUploadBytes: body.maxUploadBytes,
+      maxDimension: body.maxDimension,
+    };
+  }
+  throw new ApiError(0, 'invalid_response', 'unexpected response from server');
+}
+
+export async function uploadAsset(file: File, kind: AssetKind, name?: string): Promise<Asset> {
+  const form = new FormData();
+  form.append('kind', kind);
+  if (name !== undefined) form.append('name', name);
+  form.append('file', file);
+  return parseAsset(await apiRequest('POST', '/api/assets', form));
+}
+
+export async function updateAsset(id: string, kind: AssetKind, name: string): Promise<Asset> {
+  return parseAsset(
+    await apiRequest('PATCH', `/api/assets/${encodeURIComponent(id)}`, { kind, name }),
+  );
+}
+
+export async function deleteAsset(id: string): Promise<void> {
+  await apiRequest('DELETE', `/api/assets/${encodeURIComponent(id)}`);
+}
+
+/** URL of an image's bytes, for <img src>. */
+export function assetFileURL(id: string): string {
+  return `/api/assets/${encodeURIComponent(id)}/file`;
+}
+
+export const maxAssetNameChars = 80;

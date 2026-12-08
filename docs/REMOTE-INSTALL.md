@@ -89,8 +89,8 @@ Open `https://table.example.com` and sign in.
 | Update | `git pull && make up` |
 | Accounts | `docker compose exec app /app/gaming-table dm list` (also `create`, `disable`, `enable`, `reset-password`) |
 
-**Data** lives in Docker volumes: `gaming-table_app-data` holds accounts and
-campaigns, and `gaming-table_caddy-data` holds certificates. Proper backups
+**Data** lives in Docker volumes: `gaming-table_app-data` holds accounts,
+campaigns and uploaded images, and `gaming-table_caddy-data` holds certificates. Proper backups
 arrive in M7. Until then, stop the stack and copy the app data:
 
 ```sh

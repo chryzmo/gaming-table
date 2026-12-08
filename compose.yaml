@@ -20,6 +20,8 @@ services:
       # This local stack serves plain HTTP on loopback. Any deployment served
       # over HTTPS must set GT_COOKIE_SECURE=true.
       GT_COOKIE_SECURE: ${GT_COOKIE_SECURE:-false}
+      GT_MAX_UPLOAD_MB: ${GT_MAX_UPLOAD_MB:-20}
+      GT_STORAGE_QUOTA_MB: ${GT_STORAGE_QUOTA_MB:-1024}
       GT_LIVEKIT_URL: ${GT_LIVEKIT_URL:-ws://localhost:7880}
       GT_LIVEKIT_API_URL: http://livekit:7880
       GT_LIVEKIT_API_KEY: ${GT_LIVEKIT_API_KEY:?run make env to generate LiveKit credentials}
