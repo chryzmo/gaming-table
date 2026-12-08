@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, Outlet } from 'react-router';
+import { Link, NavLink, Outlet } from 'react-router';
 import { useSession } from './session.tsx';
 
 /** Page frame for signed-in DM pages: title, account and sign-out. */
@@ -11,9 +11,17 @@ export function DMLayout() {
   return (
     <div className="page">
       <header className="topbar">
-        <Link to="/" className="brand">
-          Gaming Table
-        </Link>
+        <div className="topbar-start">
+          <Link to="/" className="brand">
+            Gaming Table
+          </Link>
+          <nav aria-label="Main" className="main-nav">
+            <NavLink to="/" end>
+              Campaigns
+            </NavLink>
+            <NavLink to="/library">Library</NavLink>
+          </nav>
+        </div>
         <div className="account">
           <span>
             Signed in as <strong>{state.dm.username}</strong>

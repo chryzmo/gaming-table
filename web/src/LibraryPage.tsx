@@ -1,0 +1,409 @@
+import { useEffect, useId, useRef, useState, type DragEvent, type SubmitEvent } from 'react';
+import {
+  ApiError,
+  assetFileURL,
+  assetKinds,
+  deleteAsset,
+  listAssets,
+  maxAssetNameChars,
+  updateAsset,
+  uploadAsset,
+  type Asset,
+  type AssetKind,
+  type AssetLibrary,
+} from './api.ts';
+import { ConfirmDialog } from './ConfirmDialog.tsx';
+import { MoreIcon } from './icons.tsx';
+import { Popover } from './Popover.tsx';
+
+type LoadState =
+  { status: 'loading' } | { status: 'error' } | { status: 'ready'; lib: AssetLibrary };
+
+interface UploadItem {
+  key: number;
+  name: string;
+  status: 'uploading' | 'failed';
+  error?: string;
+}
+
+const kindLabel: Record<AssetKind, string> = { map: 'Map', token: 'Token', image: 'Image' };
+const kindPlural: Record<AssetKind, string> = { map: 'Maps', token: 'Tokens', image: 'Images' };
+const accepted = ['image/png', 'image/jpeg', 'image/webp'];
+
+export function formatBytes(n: number): string {
+  if (n >= 1 << 30) return `${(n / (1 << 30)).toFixed(1)} GB`;
+  if (n >= 1 << 20) return `${(n / (1 << 20)).toFixed(1)} MB`;
+  return `${String(Math.max(1, Math.round(n / 1024)))} KB`;
+}
+
+function uploadError(err: unknown, lib: AssetLibrary): string {
+  if (err instanceof ApiError) {
+    switch (err.code) {
+      case 'unsupported_image':
+        return 'Only PNG, JPEG and WebP images can be uploaded.';
+      case 'invalid_image':
+        return 'This file is damaged or isn’t really an image.';
+      case 'image_too_large':
+        return `Images can be at most ${String(lib.maxDimension)}×${String(lib.maxDimension)} pixels.`;
+      case 'file_too_large':
+        return `Files can be at most ${formatBytes(lib.maxUploadBytes)}.`;
+      case 'quota_exceeded':
+        return 'Your library is full. Delete some images to make room.';
+      case 'limit_reached':
+        return `You can keep at most ${String(lib.usage.maxCount)} images.`;
+      case 'rate_limited':
+        return 'Too many uploads. Try again later.';
+    }
+  }
+  return 'Upload failed. Check your connection and try again.';
+}
+
+/** The DM's image library: maps, tokens and images for any campaign. */
+export function LibraryPage() {
+  const [state, setState] = useState<LoadState>({ status: 'loading' });
+  const [filter, setFilter] = useState<AssetKind | 'all'>('all');
+  const [uploadKind, setUploadKind] = useState<AssetKind>('map');
+  const [uploads, setUploads] = useState<UploadItem[]>([]);
+  const [dragging, setDragging] = useState(false);
+  const nextKey = useRef(0);
+  const inputId = useId();
+
+  const reload = () =>
+    listAssets().then(
+      (lib) => {
+        setState({ status: 'ready', lib });
+      },
+      () => {
+        setState({ status: 'error' });
+      },
+    );
+
+  useEffect(() => {
+    void reload();
+  }, []);
+
+  async function uploadFiles(files: File[]) {
+    if (state.status !== 'ready') return;
+    const lib = state.lib;
+    for (const file of files) {
+      const key = nextKey.current++;
+      let error: string | null = null;
+      if (!accepted.includes(file.type)) {
+        error = 'Only PNG, JPEG and WebP images can be uploaded.';
+      } else if (file.size > lib.maxUploadBytes) {
+        error = `Files can be at most ${formatBytes(lib.maxUploadBytes)}.`;
+      }
+      if (error) {
+        setUploads((u) => [...u, { key, name: file.name, status: 'failed', error }]);
+        continue;
+      }
+      setUploads((u) => [...u, { key, name: file.name, status: 'uploading' }]);
+      try {
+        await uploadAsset(file, uploadKind);
+        setUploads((u) => u.filter((x) => x.key !== key));
+      } catch (err) {
+        setUploads((u) =>
+          u.map((x) =>
+            x.key === key ? { ...x, status: 'failed', error: uploadError(err, lib) } : x,
+          ),
+        );
+      }
+    }
+    await reload();
+  }
+
+  const onDrop = (e: DragEvent) => {
+    e.preventDefault();
+    setDragging(false);
+    void uploadFiles(Array.from(e.dataTransfer.files));
+  };
+
+  if (state.status === 'loading') return <p aria-busy="true">Loading your library…</p>;
+  if (state.status === 'error') {
+    return (
+      <p role="alert" className="error">
+        Could not load your library. Reload the page to try again.
+      </p>
+    );
+  }
+  const { lib } = state;
+  const shown = filter === 'all' ? lib.assets : lib.assets.filter((a) => a.kind === filter);
+
+  return (
+    <section aria-labelledby="library-heading" className="stack">
+      <div className="stack-tight">
+        <h1 id="library-heading">Library</h1>
+        <p className="hint">
+          Maps, tokens and images for any of your campaigns. {formatBytes(lib.usage.bytes)} of{' '}
+          {formatBytes(lib.usage.quotaBytes)} used.
+        </p>
+      </div>
+
+      <div
+        className="dropzone"
+        data-dragging={dragging}
+        onDragOver={(e) => {
+          e.preventDefault();
+          setDragging(true);
+        }}
+        onDragLeave={() => {
+          setDragging(false);
+        }}
+        onDrop={onDrop}
+      >
+        <p>
+          Drop images here, or{' '}
+          <label htmlFor={inputId} className="link-label">
+            choose files
+          </label>
+          . PNG, JPEG or WebP, up to {formatBytes(lib.maxUploadBytes)} and {lib.maxDimension}×
+          {lib.maxDimension} pixels. Location and camera details are removed.
+        </p>
+        <input
+          id={inputId}
+          className="visually-hidden"
+          type="file"
+          accept={accepted.join(',')}
+          multiple
+          aria-label="Upload images"
+          onChange={(e) => {
+            const files = Array.from(e.target.files ?? []);
+            e.target.value = '';
+            void uploadFiles(files);
+          }}
+        />
+        <label className="inline-select">
+          Upload as
+          <select
+            value={uploadKind}
+            onChange={(e) => {
+              setUploadKind(e.target.value as AssetKind);
+            }}
+          >
+            {assetKinds.map((k) => (
+              <option key={k} value={k}>
+                {kindPlural[k]}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+
+      {uploads.length > 0 && (
+        <ul className="upload-list" aria-label="Uploads">
+          {uploads.map((u) => (
+            <li key={u.key} data-status={u.status}>
+              <span className="player-name">{u.name}</span>
+              {u.status === 'uploading' ? (
+                <span className="hint" role="status">
+                  Uploading…
+                </span>
+              ) : (
+                <>
+                  <span role="alert" className="error">
+                    {u.error}
+                  </span>
+                  <button
+                    type="button"
+                    className="ghost"
+                    aria-label={`Dismiss ${u.name}`}
+                    onClick={() => {
+                      setUploads((all) => all.filter((x) => x.key !== u.key));
+                    }}
+                  >
+                    Dismiss
+                  </button>
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <div className="filter-row" role="group" aria-label="Show">
+        {(['all', ...assetKinds] as const).map((k) => (
+          <button
+            key={k}
+            type="button"
+            className="chip-button"
+            aria-pressed={filter === k}
+            onClick={() => {
+              setFilter(k);
+            }}
+          >
+            {k === 'all' ? 'All' : kindPlural[k]}
+          </button>
+        ))}
+      </div>
+
+      {shown.length === 0 ? (
+        <p className="hint">
+          {lib.assets.length === 0 ? 'No images yet. Upload your first map above.' : 'None here.'}
+        </p>
+      ) : (
+        <ul className="asset-grid" aria-label="Images">
+          {shown.map((a) => (
+            <AssetCard key={a.id} asset={a} onChanged={() => void reload()} />
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function AssetCard({ asset, onChanged }: { asset: Asset; onChanged: () => void }) {
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState(asset.name);
+  const [kind, setKind] = useState<AssetKind>(asset.kind);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const menuRef = useRef<HTMLButtonElement>(null);
+
+  async function save(e: SubmitEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setSaving(true);
+    setError(null);
+    try {
+      await updateAsset(asset.id, kind, name);
+      setEditing(false);
+      onChanged();
+    } catch (err) {
+      setError(
+        err instanceof ApiError && err.code === 'invalid_name'
+          ? `Enter a name of 1–${String(maxAssetNameChars)} characters.`
+          : 'Could not save. Try again.',
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <li className="asset-card" aria-label={asset.name}>
+      <div className="asset-thumb" data-kind={asset.kind}>
+        <img src={assetFileURL(asset.id)} alt="" loading="lazy" decoding="async" />
+      </div>
+      {editing ? (
+        <form className="stack-tight" onSubmit={(e) => void save(e)} noValidate>
+          <label>
+            Name
+            <input
+              autoFocus
+              maxLength={maxAssetNameChars}
+              value={name}
+              onChange={(e) => {
+                setName(e.target.value);
+              }}
+            />
+          </label>
+          <label>
+            Kind
+            <select
+              value={kind}
+              onChange={(e) => {
+                setKind(e.target.value as AssetKind);
+              }}
+            >
+              {assetKinds.map((k) => (
+                <option key={k} value={k}>
+                  {kindLabel[k]}
+                </option>
+              ))}
+            </select>
+          </label>
+          {error && (
+            <p role="alert" className="error">
+              {error}
+            </p>
+          )}
+          <div className="button-row start">
+            <button type="submit" disabled={saving || name.trim() === ''}>
+              {saving ? 'Saving…' : 'Save'}
+            </button>
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => {
+                setEditing(false);
+                setName(asset.name);
+                setKind(asset.kind);
+                setError(null);
+              }}
+            >
+              Cancel
+            </button>
+          </div>
+        </form>
+      ) : (
+        <div className="asset-meta">
+          <div className="stack-tight">
+            <span className="asset-name">{asset.name}</span>
+            <span className="hint">
+              {kindLabel[asset.kind]} · {asset.width}×{asset.height} · {formatBytes(asset.bytes)}
+            </span>
+          </div>
+          <Popover
+            label={`Options for ${asset.name}`}
+            buttonClassName="ghost icon-button"
+            buttonRef={menuRef}
+            buttonContent={<MoreIcon />}
+          >
+            {(close) => (
+              <ul className="menu">
+                <li>
+                  <button
+                    type="button"
+                    className="menu-item"
+                    onClick={() => {
+                      close();
+                      setEditing(true);
+                    }}
+                  >
+                    Edit
+                  </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    className="menu-item danger-text"
+                    onClick={() => {
+                      close();
+                      setConfirmingDelete(true);
+                    }}
+                  >
+                    Delete
+                  </button>
+                </li>
+              </ul>
+            )}
+          </Popover>
+        </div>
+      )}
+      {confirmingDelete && (
+        <ConfirmDialog
+          title={`Delete “${asset.name}”?`}
+          confirmLabel="Delete image"
+          busyLabel="Deleting…"
+          errorMessage="Could not delete. Try again."
+          danger
+          returnFocusTo={menuRef}
+          onClose={() => {
+            setConfirmingDelete(false);
+          }}
+          onConfirm={async () => {
+            try {
+              await deleteAsset(asset.id);
+            } catch (err) {
+              if (!(err instanceof ApiError && err.status === 404)) throw err;
+            }
+            setConfirmingDelete(false);
+            onChanged();
+          }}
+        >
+          <p>This permanently deletes the image. It can’t be undone.</p>
+        </ConfirmDialog>
+      )}
+    </li>
+  );
+}

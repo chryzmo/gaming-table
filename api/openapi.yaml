@@ -131,6 +131,229 @@ paths:
                   value: { dm: { id: z6nm4ta76caj3ffj4vz3c3zvby, username: alice } }
                 signedOut:
                   value: { dm: null }
+  /api/assets:
+    get:
+      operationId: listAssets
+      summary: List the signed-in DM's image library
+      description: |
+        Newest first. Only the caller's own images are ever returned. Images
+        belong to the DM, not to a campaign, and can be used in any of their
+        campaigns.
+      responses:
+        '200':
+          description: The DM's images, storage use and upload limits.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [assets, usage, maxUploadBytes, maxDimension]
+                additionalProperties: false
+                properties:
+                  assets:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Asset'
+                  usage:
+                    $ref: '#/components/schemas/AssetUsage'
+                  maxUploadBytes:
+                    type: integer
+                    description: Largest file accepted (GT_MAX_UPLOAD_MB).
+                  maxDimension:
+                    type: integer
+                    description: Largest width or height accepted, in pixels.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      operationId: uploadAsset
+      summary: Upload an image to the library
+      description: |
+        The format is identified from the file's content (PNG, JPEG or WebP;
+        SVG and anything else is refused). Metadata that could reveal private
+        information (EXIF location and camera details, XMP, IPTC, comments and
+        PNG text) is removed before storing; a JPEG's orientation is kept.
+        Limited to 120 uploads per DM per hour.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [kind, file]
+              properties:
+                kind:
+                  $ref: '#/components/schemas/AssetKind'
+                name:
+                  type: string
+                  maxLength: 80
+                  description: Display name. Defaults to the file name without its extension.
+                file:
+                  type: string
+                  format: binary
+      responses:
+        '201':
+          description: Stored.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Asset'
+        '400':
+          description: Malformed multipart body or no file (`invalid_request`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/CrossOrigin'
+        '409':
+          description: |
+            Not enough storage left in the DM's quota (`quota_exceeded`,
+            GT_STORAGE_QUOTA_MB) or the DM has 2000 images (`limit_reached`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: File larger than the upload limit (`file_too_large`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          description: |
+            Not multipart/form-data (`unsupported_media_type`), or the file is
+            not PNG, JPEG or WebP (`unsupported_image`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: |
+            Invalid `name` (`invalid_name`) or `kind` (`invalid_kind`), a
+            damaged image (`invalid_image`), or wider or taller than
+            `maxDimension` (`image_too_large`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Too many uploads (`rate_limited`); see Retry-After.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/assets/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: getAsset
+      summary: Get one of the DM's images
+      responses:
+        '200':
+          description: The image's details.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Asset'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      operationId: updateAsset
+      summary: Rename an image or change its kind
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind, name]
+              additionalProperties: false
+              properties:
+                kind:
+                  $ref: '#/components/schemas/AssetKind'
+                name:
+                  type: string
+                  maxLength: 80
+      responses:
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Asset'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/CrossOrigin'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          description: Invalid `name` (`invalid_name`) or `kind` (`invalid_kind`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    delete:
+      operationId: deleteAsset
+      summary: Delete an image and its file
+      responses:
+        '204':
+          description: Deleted.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/CrossOrigin'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/assets/{id}/file:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: getAssetFile
+      summary: Download an image's bytes
+      description: |
+        Served with its real type, `Cache-Control: private, no-cache` (only
+        the browser may keep a copy, and must revalidate), a strong ETag and a
+        sandboxing Content-Security-Policy. Supports conditional and range
+        requests. For now only the owning DM can download; players will get
+        access to images shared with them in a live session.
+      responses:
+        '200':
+          description: The image.
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/webp:
+              schema:
+                type: string
+                format: binary
+        '304':
+          description: Not modified (If-None-Match matched the ETag).
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /api/campaigns:
     get:
       operationId: listCampaigns
@@ -607,6 +830,53 @@ components:
         name:
           type: string
           description: Trimmed; 1-80 characters; no control characters.
+    AssetKind:
+      type: string
+      enum: [map, token, image]
+      description: Groups the library only; any image can be used anywhere.
+    Asset:
+      type: object
+      required: [id, kind, name, mime, width, height, bytes, createdAt, updatedAt]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          description: Opaque identifier.
+        kind:
+          $ref: '#/components/schemas/AssetKind'
+        name:
+          type: string
+        mime:
+          type: string
+          enum: [image/png, image/jpeg, image/webp]
+        width:
+          type: integer
+          description: Displayed width in pixels (after any JPEG orientation).
+        height:
+          type: integer
+          description: Displayed height in pixels.
+        bytes:
+          type: integer
+          description: Stored size, after metadata removal.
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    AssetUsage:
+      type: object
+      required: [bytes, quotaBytes, count, maxCount]
+      additionalProperties: false
+      properties:
+        bytes:
+          type: integer
+        quotaBytes:
+          type: integer
+        count:
+          type: integer
+        maxCount:
+          type: integer
     Campaign:
       type: object
       required: [id, name, createdAt, updatedAt]

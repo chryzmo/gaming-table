@@ -32,7 +32,7 @@ All criteria below are mandatory and initially unverified. Record evidence (comm
 - [ ] Participants can roll generic dice expressions and see authorized results. (Unit and multi-client integration.)
 - [ ] Campaign state survives application restarts. (Integration and restore drill.)
 - [ ] Disconnected participants can reconnect and recover current state. (Network interruption tests.)
-- [ ] Guests cannot access other campaigns or unpublished assets. (Negative HTTP, WebSocket and media authorization tests.) *Partial: HTTP and WebSocket campaign isolation tested (M1); media tokens and LiveKit-side enforcement tested (M2 slice 1); assets (M3) pending.*
+- [ ] Guests cannot access other campaigns or unpublished assets. (Negative HTTP, WebSocket and media authorization tests.) *Partial: HTTP and WebSocket campaign isolation tested (M1); media tokens and LiveKit-side enforcement tested (M2 slice 1); assets: DM-only library access tested (M3 slice 1); guest delivery of shared images pending.*
 - [ ] No mandatory paid services, telemetry or external accounts are required. (Configuration/dependency audit and self-hosted deployment.)
 - [ ] Bundled artwork has documented redistribution and commercial-use rights. (Asset manifest audit.)
 

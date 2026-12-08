@@ -23,21 +23,39 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.LogLevel != slog.LevelInfo || cfg.LogFormat != "json" || !cfg.CookieSecure {
 		t.Errorf("unexpected log defaults: %+v", cfg)
 	}
+	if cfg.MaxUploadMB != DefaultMaxUploadMB || cfg.StorageQuotaMB != DefaultStorageQuotaMB {
+		t.Errorf("unexpected upload defaults: %+v", cfg)
+	}
+}
+
+func TestLoadRejectsBadUploadLimits(t *testing.T) {
+	for _, kv := range [][2]string{
+		{"GT_MAX_UPLOAD_MB", "0"}, {"GT_MAX_UPLOAD_MB", "201"}, {"GT_MAX_UPLOAD_MB", "20MB"},
+		{"GT_STORAGE_QUOTA_MB", "-1"}, {"GT_STORAGE_QUOTA_MB", "lots"},
+	} {
+		_, err := Load(env(map[string]string{kv[0]: kv[1]}))
+		if err == nil || !strings.Contains(err.Error(), kv[0]) {
+			t.Errorf("%s=%s: %v", kv[0], kv[1], err)
+		}
+	}
 }
 
 func TestLoadOverrides(t *testing.T) {
 	cfg, err := Load(env(map[string]string{
-		"GT_ADDR":          "127.0.0.1:9000",
-		"GT_DATA_DIR":      "/data",
-		"GT_WEB_DIR":       "/app/web",
-		"GT_LOG_LEVEL":     "debug",
-		"GT_LOG_FORMAT":    "TEXT",
-		"GT_COOKIE_SECURE": "false",
+		"GT_ADDR":             "127.0.0.1:9000",
+		"GT_DATA_DIR":         "/data",
+		"GT_WEB_DIR":          "/app/web",
+		"GT_LOG_LEVEL":        "debug",
+		"GT_LOG_FORMAT":       "TEXT",
+		"GT_COOKIE_SECURE":    "false",
+		"GT_MAX_UPLOAD_MB":    "50",
+		"GT_STORAGE_QUOTA_MB": "4096",
 	}))
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	want := Config{Addr: "127.0.0.1:9000", DataDir: "/data", WebDir: "/app/web", LogLevel: slog.LevelDebug, LogFormat: "text"}
+	want := Config{Addr: "127.0.0.1:9000", DataDir: "/data", WebDir: "/app/web", LogLevel: slog.LevelDebug, LogFormat: "text",
+		MaxUploadMB: 50, StorageQuotaMB: 4096}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Errorf("got %+v, want %+v", cfg, want)
 	}

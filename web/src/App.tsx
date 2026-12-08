@@ -5,6 +5,7 @@ import { CampaignsPage } from './CampaignsPage.tsx';
 import { DMLayout } from './DMLayout.tsx';
 import { DMTablePage } from './DMTablePage.tsx';
 import { JoinPage } from './JoinPage.tsx';
+import { LibraryPage } from './LibraryPage.tsx';
 import { LoginPage } from './LoginPage.tsx';
 import { PlayPage } from './PlayPage.tsx';
 import { SessionProvider, useSession } from './session.tsx';
@@ -58,6 +59,7 @@ export function AppRoutes() {
       >
         <Route index element={<CampaignsPage />} />
         <Route path="campaigns/:id" element={<CampaignPage />} />
+        <Route path="library" element={<LibraryPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

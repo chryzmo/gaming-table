@@ -12,9 +12,11 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
+	"github.com/chryzmo/gaming-table/internal/asset"
 	"github.com/chryzmo/gaming-table/internal/auth"
 	"github.com/chryzmo/gaming-table/internal/campaign"
 	"github.com/chryzmo/gaming-table/internal/config"
@@ -113,6 +115,14 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, ready ch
 	authAPI := auth.NewHandler(authStore, logger, cfg.CookieSecure)
 	campaignStore := campaign.NewStore(db)
 	campaignAPI := campaign.NewHandler(campaignStore, logger, authAPI.RequireDM)
+	assetStore, err := asset.NewStore(db, filepath.Join(cfg.DataDir, "assets"), asset.Limits{
+		MaxUploadBytes: int64(cfg.MaxUploadMB) << 20,
+		QuotaBytes:     int64(cfg.StorageQuotaMB) << 20,
+	})
+	if err != nil {
+		return fmt.Errorf("assets: %w", err)
+	}
+	assetAPI := asset.NewHandler(assetStore, logger, authAPI.RequireDM)
 	guestAPI := guest.NewHandler(guest.NewStore(db), logger, authAPI.RequireDM, cfg.CookieSecure)
 	hub := session.NewHub(logger)
 	liveAPI := session.NewHandler(hub, logger, authAPI, campaignStore, guestAPI)
@@ -133,6 +143,7 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, ready ch
 		APIs: []server.API{
 			authAPI,
 			campaignAPI,
+			assetAPI,
 			guestAPI,
 			liveAPI,
 			session.NewMediaHandler(liveAPI, lk),

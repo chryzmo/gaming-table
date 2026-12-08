@@ -16,7 +16,7 @@ import (
 type Config struct {
 	// Addr is the TCP listen address for the HTTP server, e.g. ":8080".
 	Addr string
-	// DataDir holds the SQLite database and, later, uploaded assets.
+	// DataDir holds the SQLite database and uploaded images (assets/).
 	DataDir string
 	// WebDir is the directory containing the compiled frontend. When empty
 	// the server serves only the API (the Vite dev server serves the UI).
@@ -33,6 +33,10 @@ type Config struct {
 	TrustedProxies []netip.Prefix
 	// LiveKit configures voice and video. The zero value disables media.
 	LiveKit LiveKit
+	// MaxUploadMB bounds one uploaded image, in megabytes.
+	MaxUploadMB int
+	// StorageQuotaMB bounds each DM's image library, in megabytes.
+	StorageQuotaMB int
 }
 
 // LiveKit is the media server configuration.
@@ -65,6 +69,13 @@ const (
 	DefaultAddr      = ":8080"
 	DefaultDataDir   = "data"
 	DefaultLogFormat = "json"
+	// DefaultMaxUploadMB fits large battle maps.
+	DefaultMaxUploadMB = 20
+	// DefaultStorageQuotaMB is per DM.
+	DefaultStorageQuotaMB = 1024
+	// Upper bounds keep a typo from disabling the limits.
+	maxUploadMBLimit    = 200
+	storageQuotaMBLimit = 1 << 20
 )
 
 // Load reads configuration using getenv (normally os.Getenv).
@@ -98,7 +109,28 @@ func Load(getenv func(string) string) (Config, error) {
 		errs = append(errs, err)
 	}
 	cfg.LiveKit = lk
+	cfg.MaxUploadMB, err = intInRange(getenv, "GT_MAX_UPLOAD_MB", DefaultMaxUploadMB, 1, maxUploadMBLimit)
+	if err != nil {
+		errs = append(errs, err)
+	}
+	cfg.StorageQuotaMB, err = intInRange(getenv, "GT_STORAGE_QUOTA_MB", DefaultStorageQuotaMB, 1, storageQuotaMBLimit)
+	if err != nil {
+		errs = append(errs, err)
+	}
 	return cfg, errors.Join(errs...)
+}
+
+// intInRange reads a whole number between lo and hi, or def when unset.
+func intInRange(getenv func(string) string, key string, def, lo, hi int) (int, error) {
+	v := strings.TrimSpace(getenv(key))
+	if v == "" {
+		return def, nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < lo || n > hi {
+		return def, fmt.Errorf("%s: must be a whole number from %d to %d, got %q", key, lo, hi, v)
+	}
+	return n, nil
 }
 
 // parseTrustedProxies reads a comma-separated list of IP addresses and CIDR
