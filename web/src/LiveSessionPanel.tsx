@@ -1,25 +1,26 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router';
 import { ApiError, getCampaign } from './api.ts';
-import { ConfirmDialog } from './ConfirmDialog.tsx';
-import { LazyCallPanel as CallPanel } from './LazyCallPanel.tsx';
-import { DeviceCheck } from './DeviceCheck.tsx';
-import { LiveCommandError, useLiveSession, type LiveCommand } from './live.ts';
+import { LiveCommandError, useLiveSession, type LiveCommand, type LiveState } from './live.ts';
 
-function formatTime(iso: string | null): string {
+export function formatTime(iso: string | null): string {
   return iso ? new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
 }
 
-/**
- * DM controls for the live session: start/end and who is connected.
- * onConnectedGuests receives the IDs of connected players whenever they change.
- */
-export function LiveSessionPanel({
-  campaignId,
-  onConnectedGuests,
-}: {
-  campaignId: string;
-  onConnectedGuests?: (guestIds: string[]) => void;
-}) {
+function count(n: number, one: string, many: string): string {
+  return `${String(n)} ${n === 1 ? one : many}`;
+}
+
+/** One-line session status, e.g. "Live since 7:02 PM · 3 players here". */
+export function sessionStatusText(state: LiveState): string {
+  const n = state.participants.length;
+  return state.session.live
+    ? `Live since ${formatTime(state.session.startedAt)} · ${count(n, 'player', 'players')} here`
+    : `Not started · ${String(n)} waiting`;
+}
+
+/** The DM's connection to a campaign's live session, with start/end commands. */
+export function useDMLiveSession(campaignId: string) {
   const checkAccess = useCallback(
     () =>
       getCampaign(campaignId).then(
@@ -32,31 +33,48 @@ export function LiveSessionPanel({
     [campaignId],
   );
   const { status, state, send } = useLiveSession(campaignId, checkAccess);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const run = useCallback(
+    async (cmd: LiveCommand) => {
+      setBusy(true);
+      setError(null);
+      try {
+        await send(cmd);
+      } catch (err) {
+        setError(
+          err instanceof LiveCommandError && err.code === 'disconnected'
+            ? 'Not connected. Wait for the connection to come back and try again.'
+            : 'That didn’t work. Try again.',
+        );
+        throw err;
+      } finally {
+        setBusy(false);
+      }
+    },
+    [send],
+  );
+
+  return { status, state, run, busy, error };
+}
+
+/**
+ * The live session on the DM's preparation page: status, who is connected and
+ * the way to the table. onConnectedGuests receives connected players' IDs.
+ */
+export function LiveSessionPanel({
+  campaignId,
+  onConnectedGuests,
+}: {
+  campaignId: string;
+  onConnectedGuests?: (guestIds: string[]) => void;
+}) {
+  const { status, state } = useDMLiveSession(campaignId);
   const connectedKey = (state?.participants ?? []).map((p) => p.guestId).join(',');
   useEffect(() => {
     onConnectedGuests?.(connectedKey === '' ? [] : connectedKey.split(','));
   }, [connectedKey, onConnectedGuests]);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [confirmingEnd, setConfirmingEnd] = useState(false);
-  const endRef = useRef<HTMLButtonElement>(null);
-
-  async function run(cmd: LiveCommand) {
-    setBusy(true);
-    setError(null);
-    try {
-      await send(cmd);
-    } catch (err) {
-      setError(
-        err instanceof LiveCommandError && err.code === 'disconnected'
-          ? 'Not connected. Wait for the connection to come back and try again.'
-          : 'That didn’t work. Try again.',
-      );
-      throw err;
-    } finally {
-      setBusy(false);
-    }
-  }
 
   let body;
   if (status === 'deleted') {
@@ -70,58 +88,22 @@ export function LiveSessionPanel({
   } else if (!state) {
     body = <p aria-busy="true">Connecting…</p>;
   } else {
-    const { live, startedAt } = state.session;
+    const { live } = state.session;
     body = (
       <>
-        <p role="status">
-          {live
-            ? `Session in progress since ${formatTime(startedAt)}.`
-            : 'Not started. Players who open the invitation wait in the waiting room.'}
-        </p>
-        <div className="button-row start">
-          {live ? (
-            <button
-              ref={endRef}
-              type="button"
-              className="secondary"
-              disabled={busy || status !== 'open'}
-              onClick={() => {
-                setConfirmingEnd(true);
-              }}
-            >
-              End session
-            </button>
-          ) : (
-            <button
-              type="button"
-              disabled={busy || status !== 'open'}
-              onClick={() => void run('startSession').catch(() => undefined)}
-            >
-              {busy ? 'Starting…' : 'Start session'}
-            </button>
-          )}
-        </div>
-        {error && (
-          <p role="alert" className="error">
-            {error}
-          </p>
-        )}
-        {live ? <CallPanel campaignId={campaignId} active /> : <DeviceCheck />}
-        <h3>
-          {live ? 'In the session' : 'Waiting room'} ({state.participants.length})
-        </h3>
-        {state.participants.length === 0 ? (
-          <p className="hint">Nobody is connected.</p>
-        ) : (
-          <ul className="player-list" aria-label="Connected players">
+        <p role="status">{sessionStatusText(state)}</p>
+        {state.participants.length > 0 && (
+          <ul className="chip-list" aria-label="Connected players">
             {state.participants.map((p) => (
-              <li key={p.guestId}>
-                <span className="player-name">{p.displayName}</span>
-                <span className="hint">{live ? 'in the session' : 'waiting'}</span>
-              </li>
+              <li key={p.guestId}>{p.displayName}</li>
             ))}
           </ul>
         )}
+        <p className="hint">
+          {live
+            ? 'Your players are at the table.'
+            : 'Players who open the invitation wait until you start the session at the table.'}
+        </p>
       </>
     );
   }
@@ -135,23 +117,9 @@ export function LiveSessionPanel({
         </p>
       )}
       {body}
-      {confirmingEnd && (
-        <ConfirmDialog
-          title="End the session?"
-          confirmLabel="End session"
-          busyLabel="Ending…"
-          returnFocusTo={endRef}
-          onClose={() => {
-            setConfirmingEnd(false);
-          }}
-          onConfirm={async () => {
-            await run('endSession');
-            setConfirmingEnd(false);
-          }}
-        >
-          <p>Everyone returns to the waiting room. You can start again at any time.</p>
-        </ConfirmDialog>
-      )}
+      <Link className="button primary" to={`/campaigns/${encodeURIComponent(campaignId)}/table`}>
+        Go to the table
+      </Link>
     </section>
   );
 }

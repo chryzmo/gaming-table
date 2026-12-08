@@ -3,7 +3,10 @@ import { useParams } from 'react-router';
 import { fetchGuestSession, type GuestSession } from './api.ts';
 import { LazyCallPanel as CallPanel } from './LazyCallPanel.tsx';
 import { DeviceCheck } from './DeviceCheck.tsx';
+import { PeopleIcon } from './icons.tsx';
 import { useLiveSession } from './live.ts';
+import { Popover } from './Popover.tsx';
+import { LiveStatus, TableLayout } from './TableLayout.tsx';
 
 type PageState =
   | { status: 'loading' }
@@ -14,13 +17,13 @@ type PageState =
 function NotJoined() {
   return (
     <>
-      <h2>You’re not in this game</h2>
+      <h1>You’re not in this game</h1>
       <p>Open the invitation link from your game master to join.</p>
     </>
   );
 }
 
-/** Guest view of a campaign: the waiting room, then the live session. */
+/** Guest view of a campaign: the waiting room, then the live table. */
 export function PlayPage() {
   const { campaignId = '' } = useParams();
   const [page, setPage] = useState<PageState>({ status: 'loading' });
@@ -40,9 +43,9 @@ export function PlayPage() {
     };
   }, [campaignId]);
 
+  if (page.status === 'ready') return <LiveGuestView session={page.session} />;
   return (
     <main className="shell narrow">
-      <h1>Gaming Table</h1>
       {page.status === 'loading' && <p aria-busy="true">Loading…</p>}
       {page.status === 'not-joined' && <NotJoined />}
       {page.status === 'error' && (
@@ -50,7 +53,6 @@ export function PlayPage() {
           Can’t reach the server. Check your connection and reload the page.
         </p>
       )}
-      {page.status === 'ready' && <LiveGuestView session={page.session} />}
     </main>
   );
 }
@@ -67,75 +69,136 @@ function LiveGuestView({ session }: { session: GuestSession }) {
   // in the waiting room (state adjusted during render, not in an effect).
   const [prevLive, setPrevLive] = useState(live);
   const [sessionEnded, setSessionEnded] = useState(false);
+  // A player who leaves the call stays connected and can rejoin; a new
+  // session starts them in the call again.
+  const [left, setLeft] = useState(false);
   if (live !== prevLive) {
     setPrevLive(live);
     setSessionEnded(!live);
+    setLeft(false);
   }
 
-  if (status === 'removed') {
+  if (status === 'removed' || status === 'deleted' || status === 'not-allowed') {
     return (
-      <>
-        <h2>You’ve been removed from this game</h2>
-        <p>Ask your game master if you think this was a mistake.</p>
-      </>
+      <main className="shell narrow">
+        {status === 'removed' && (
+          <>
+            <h1>You’ve been removed from this game</h1>
+            <p>Ask your game master if you think this was a mistake.</p>
+          </>
+        )}
+        {status === 'deleted' && (
+          <>
+            <h1>This game no longer exists</h1>
+            <p>Your game master deleted it.</p>
+          </>
+        )}
+        {status === 'not-allowed' && <NotJoined />}
+      </main>
     );
   }
-  if (status === 'deleted') {
-    return (
-      <>
-        <h2>This game no longer exists</h2>
-        <p>Your game master deleted it.</p>
-      </>
-    );
-  }
-  if (status === 'not-allowed') return <NotJoined />;
 
   const name = state?.you.displayName ?? session.guest.displayName;
   const banner = status === 'reconnecting' && (
-    <p role="status" className="notice">
+    <p role="status" className="notice table-notice">
       Connection lost. Reconnecting…
     </p>
   );
 
   if (state?.you.admitted) {
+    const n = state.participants.length;
     return (
-      <>
-        <h2>{session.campaign.name}</h2>
-        {banner}
-        <p role="status">You’re in the session, {name}.</p>
-        {!state.dmConnected && (
-          <p className="hint">Your game master is temporarily disconnected.</p>
+      <TableLayout
+        title={session.campaign.name}
+        status={
+          <LiveStatus live text={`Live · ${String(n)} ${n === 1 ? 'player' : 'players'} here`} />
+        }
+        actions={
+          <Popover
+            label={`Players here (${String(n)})`}
+            buttonContent={
+              <>
+                <PeopleIcon />
+                <span aria-hidden="true">{n}</span>
+              </>
+            }
+          >
+            {() => (
+              <ul className="player-list" aria-label="Players here">
+                {state.participants.map((p) => (
+                  <li key={p.guestId}>
+                    <span className="player-name">{p.displayName}</span>
+                    {p.guestId === state.you.guestId && <span className="hint">(you)</span>}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Popover>
+        }
+        notices={
+          <>
+            {banner}
+            {!state.dmConnected && (
+              <p role="status" className="notice table-notice">
+                Your game master is temporarily disconnected.
+              </p>
+            )}
+          </>
+        }
+      >
+        <p role="status" className="visually-hidden">
+          You’re in the session, {name}.
+        </p>
+        {left ? (
+          <div className="left-table stack">
+            <h2>You left the table</h2>
+            <p>The session is still going. You can come back at any time.</p>
+            <button
+              type="button"
+              className="primary"
+              onClick={() => {
+                setLeft(false);
+              }}
+            >
+              Rejoin
+            </button>
+          </div>
+        ) : (
+          <CallPanel
+            campaignId={campaignId}
+            active={live}
+            onLeave={() => {
+              setLeft(true);
+            }}
+          />
         )}
-        <CallPanel campaignId={campaignId} active={live} />
-        <h3>Players here ({state.participants.length})</h3>
-        <ul className="player-list" aria-label="Players here">
-          {state.participants.map((p) => (
-            <li key={p.guestId}>
-              <span className="player-name">{p.displayName}</span>
-              {p.guestId === state.you.guestId && <span className="hint">(you)</span>}
-            </li>
-          ))}
-        </ul>
-      </>
+      </TableLayout>
     );
   }
 
   return (
-    <>
-      <h2>Waiting room</h2>
-      {banner}
-      <p>
-        Hi <strong>{name}</strong>, you’re in the waiting room for{' '}
-        <strong>{session.campaign.name}</strong>.
-      </p>
-      <p role="status" className="hint">
-        {!state
-          ? 'Connecting…'
-          : sessionEnded
-            ? 'The session has ended. You’ll be let in when your game master starts the next one.'
-            : 'You’ll be let in automatically when your game master starts the session.'}
-      </p>
-      <DeviceCheck />
-    </>
+    <main className="split-page">
+      <div className="split-page-body">
+        <div className="split-primary">
+          <DeviceCheck />
+        </div>
+        <div className="split-secondary stack">
+          <p className="eyebrow">{session.campaign.name}</p>
+          <h1>Waiting room</h1>
+          {banner}
+          <p>
+            Hi <strong>{name}</strong>, you’re in the waiting room for{' '}
+            <strong>{session.campaign.name}</strong>.
+          </p>
+          <p role="status" className="hint">
+            {!state
+              ? 'Connecting…'
+              : sessionEnded
+                ? 'The session has ended. You’ll be let in when your game master starts the next one.'
+                : 'You’ll be let in automatically when your game master starts the session.'}
+          </p>
+        </div>
+      </div>
+    </main>
   );
 }

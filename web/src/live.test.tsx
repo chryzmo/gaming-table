@@ -136,6 +136,7 @@ describe('guest live view', () => {
   });
 
   it('waits, is admitted when the session starts, and returns when it ends', async () => {
+    const user = userEvent.setup();
     renderAt('/play/c1');
     await waitFor(() => {
       expect(FakeSocket.instances).toHaveLength(1);
@@ -157,7 +158,8 @@ describe('guest live view', () => {
         ],
       }),
     );
-    expect(screen.getByText('You’re in the session, Grog.')).toBeVisible();
+    expect(screen.getByText('You’re in the session, Grog.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Players here (2)' }));
     const list = screen.getByRole('list', { name: 'Players here' });
     expect(within(list).getByText('Pike')).toBeVisible();
 
@@ -235,8 +237,7 @@ describe('DM live session panel', () => {
     });
   });
 
-  it('shows who is waiting, starts the session and ends it after confirmation', async () => {
-    const user = userEvent.setup();
+  it('shows who is waiting on the campaign page, with the way to the table', async () => {
     renderAt('/campaigns/c1');
     await waitFor(() => {
       expect(FakeSocket.instances).toHaveLength(1);
@@ -250,10 +251,40 @@ describe('DM live session panel', () => {
       }),
     );
     const panel = screen.getByRole('region', { name: 'Live session' });
-    expect(within(panel).getByRole('heading', { name: 'Waiting room (1)' })).toBeVisible();
-    expect(within(panel).getByText('waiting')).toBeVisible();
+    expect(within(panel).getByText('Not started · 1 waiting')).toBeVisible();
+    expect(within(panel).getByRole('list', { name: 'Connected players' })).toHaveTextContent(
+      'Grog',
+    );
+    expect(within(panel).getByRole('link', { name: 'Go to the table' })).toHaveAttribute(
+      'href',
+      '/campaigns/c1/table',
+    );
+  });
 
-    await user.click(within(panel).getByRole('button', { name: 'Start session' }));
+  it('starts the session at the table and ends it after confirmation', async () => {
+    const user = userEvent.setup();
+    renderAt('/campaigns/c1/table');
+    await waitFor(() => {
+      expect(FakeSocket.instances).toHaveLength(1);
+    });
+    latest().open();
+    latest().receive(
+      snapshot({
+        you: { role: 'dm', admitted: true },
+        dmConnected: true,
+        participants: [{ guestId: 'g1', displayName: 'Grog' }],
+      }),
+    );
+    expect(await screen.findByRole('heading', { name: 'Curse of the Mists' })).toBeVisible();
+    expect(screen.getByText('Not started · 1 waiting')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'People (1)' }));
+    expect(screen.getByRole('list', { name: 'Connected players' })).toHaveTextContent('Grog');
+    expect(screen.getByRole('button', { name: 'Remove Grog' })).toBeVisible();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('list', { name: 'Connected players' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'People (1)' })).toHaveFocus();
+
+    await user.click(screen.getByRole('button', { name: 'Start session' }));
     const start = latest().lastCommand();
     expect(start.type).toBe('startSession');
     latest().receive(
@@ -265,9 +296,9 @@ describe('DM live session panel', () => {
       }),
     );
     latest().receive({ type: 'result', requestId: start.requestId });
-    expect(within(panel).getByText(/Session in progress since/)).toBeVisible();
+    expect(screen.getByText(/^Live since .* · 1 player here$/)).toBeVisible();
 
-    await user.click(within(panel).getByRole('button', { name: 'End session' }));
+    await user.click(screen.getByRole('button', { name: 'End session' }));
     const dialog = screen.getByRole('alertdialog', { name: 'End the session?' });
     await user.click(within(dialog).getByRole('button', { name: 'End session' }));
     const end = latest().lastCommand();
@@ -280,7 +311,7 @@ describe('DM live session panel', () => {
 
   it('reports a rejected command', async () => {
     const user = userEvent.setup();
-    renderAt('/campaigns/c1');
+    renderAt('/campaigns/c1/table');
     await waitFor(() => {
       expect(FakeSocket.instances).toHaveLength(1);
     });

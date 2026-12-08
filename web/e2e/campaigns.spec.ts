@@ -19,11 +19,13 @@ test('DM creates, renames and deletes campaigns, and changes persist', async ({ 
 
   await list.getByRole('link', { name: second }).click();
   await expect(page.getByRole('heading', { name: second })).toBeVisible();
+  await page.getByRole('button', { name: 'Campaign settings' }).click();
   await page.getByRole('button', { name: 'Rename' }).click();
   await page.getByLabel('Campaign name').fill(renamed);
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByRole('heading', { name: renamed })).toBeVisible();
 
+  await page.getByRole('button', { name: 'Campaign settings' }).click();
   await page.getByRole('button', { name: 'Delete campaign' }).click();
   const dialog = page.getByRole('alertdialog');
   await expect(dialog).toContainText(renamed);

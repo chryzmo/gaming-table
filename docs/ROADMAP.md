@@ -7,6 +7,7 @@ Implement in vertical slices. Keep each milestone runnable and tested. Do not in
 | M0 | Repo, Go/React build, Compose dev environment, CI | Clean checkout builds and checks run |
 | M1 | CLI DM administration, authentication, campaigns, shared invites, waiting room | Integration tests for isolation, revocation and guest onboarding |
 | M2 | LiveKit voice/video and conversation mode | Real five-person call across networks; camera/mic controls and reconnect |
+| UI | Visual design foundation (D38): theme, preparation page, full-screen table, join flow | Updated unit and browser tests; maintainer review of the running app |
 | M3 | Uploads, tabletop, token placement and final drag synchronization | Multi-browser E2E and permission tests |
 | M4 | Rectangular visibility and static presentation | Recipient-filtered state tests; uninterrupted audio during transitions |
 | M5 | Persistent scene and asset libraries, offline preparation | Restart and migration tests; reusable assets |

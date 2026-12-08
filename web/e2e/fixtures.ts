@@ -34,3 +34,20 @@ export async function signIn(page: Page, account: { username: string; password: 
 export function uniqueName(prefix: string) {
   return `${prefix} ${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 }
+
+/** From the DM's campaign page to the live table. */
+export async function goToTable(page: Page) {
+  await page.getByRole('link', { name: 'Go to the table' }).click();
+  await expect(
+    page
+      .getByRole('button', { name: 'Start session' })
+      .or(page.getByRole('button', { name: 'End session' })),
+  ).toBeVisible();
+}
+
+/** The DM removes a connected player from the table's People list. */
+export async function removeAtTable(page: Page, name: string) {
+  await page.getByRole('button', { name: /^People \(/ }).click();
+  await page.getByRole('button', { name: `Remove ${name}` }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Remove player' }).click();
+}

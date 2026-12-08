@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { e2eDM, e2eOtherDM, mediaE2E, signIn, uniqueName } from './fixtures.ts';
+import { e2eDM, e2eOtherDM, goToTable, mediaE2E, signIn, uniqueName } from './fixtures.ts';
 
 // M1 acceptance (docs/ROADMAP.md): guest onboarding, isolation and
 // revocation, demonstrated across separate browser profiles. With LiveKit
@@ -19,7 +19,7 @@ async function guestJoins(browser: Browser, link: string, displayName: string) {
   const page = await context.newPage();
   await page.goto(link);
   await page.getByLabel('Your display name').fill(displayName);
-  await page.getByRole('button', { name: 'Join' }).click();
+  await page.getByRole('button', { name: 'Join the table' }).click();
   await expect(page.getByRole('heading', { name: 'Waiting room' })).toBeVisible();
   return { context, page };
 }
@@ -40,14 +40,15 @@ test('four guests join one shared link without accounts and are admitted togethe
   for (const name of names) guests.push(await guestJoins(browser, link, name));
 
   const live = page.getByRole('region', { name: 'Live session' });
-  await expect(live.getByRole('heading', { name: 'Waiting room (4)' })).toBeVisible();
+  await expect(live.getByText('Not started · 4 waiting')).toBeVisible();
   // Waiting guests see nobody else.
   for (const g of guests) await expect(g.page.getByRole('list')).toHaveCount(0);
 
-  await live.getByRole('button', { name: 'Start session' }).click();
+  await goToTable(page);
+  await page.getByRole('button', { name: 'Start session' }).click();
   for (const [i, g] of guests.entries()) {
     await expect(g.page.getByText(`You’re in the session, ${names[i] ?? ''}.`)).toBeVisible();
-    await expect(g.page.getByRole('heading', { name: 'Players here (4)' })).toBeVisible();
+    await expect(g.page.getByRole('button', { name: 'Players here (4)' })).toBeVisible();
   }
   // M2: all five are in the voice/video call together.
   if (mediaE2E) {
@@ -59,7 +60,7 @@ test('four guests join one shared link without accounts and are admitted togethe
   }
 
   // The DM's player list shows all four identities.
-  await page.reload();
+  await page.getByRole('link', { name: 'Back to campaign page' }).click();
   const players = page.getByRole('list', { name: 'Players', exact: true });
   for (const name of names) await expect(players.getByText(name)).toBeVisible();
 

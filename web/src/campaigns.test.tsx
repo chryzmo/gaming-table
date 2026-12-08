@@ -129,7 +129,8 @@ describe('campaign page', () => {
     });
     const user = userEvent.setup();
     renderAt('/campaigns/c1');
-    await user.click(await screen.findByRole('button', { name: 'Rename' }));
+    await user.click(await screen.findByRole('button', { name: 'Campaign settings' }));
+    await user.click(screen.getByRole('button', { name: 'Rename' }));
     const input = screen.getByLabelText('Campaign name');
     await user.clear(input);
     await user.type(input, 'New name');
@@ -144,8 +145,9 @@ describe('campaign page', () => {
     });
     const user = userEvent.setup();
     renderAt('/campaigns/c1');
-    const deleteButton = await screen.findByRole('button', { name: 'Delete campaign' });
-    await user.click(deleteButton);
+    const menuButton = await screen.findByRole('button', { name: 'Campaign settings' });
+    await user.click(menuButton);
+    await user.click(screen.getByRole('button', { name: 'Delete campaign' }));
     const dialog = screen.getByRole('alertdialog', { name: 'Delete “Keep me”?' });
     expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus();
     await user.tab();
@@ -155,7 +157,7 @@ describe('campaign page', () => {
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
     await waitFor(() => {
-      expect(deleteButton).toHaveFocus();
+      expect(menuButton).toHaveFocus();
     });
     expect(fetchSpy.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false);
   });
@@ -169,7 +171,8 @@ describe('campaign page', () => {
     });
     const user = userEvent.setup();
     renderAt('/campaigns/c1');
-    await user.click(await screen.findByRole('button', { name: 'Delete campaign' }));
+    await user.click(await screen.findByRole('button', { name: 'Campaign settings' }));
+    await user.click(screen.getByRole('button', { name: 'Delete campaign' }));
     await user.click(screen.getByRole('button', { name: 'Delete permanently' }));
     expect(await screen.findByRole('heading', { name: 'Your campaigns' })).toBeInTheDocument();
   });

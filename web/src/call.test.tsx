@@ -211,6 +211,17 @@ describe('call', () => {
     expect(screen.getByRole('button', { name: 'Turn camera on' })).toBeInTheDocument();
   });
 
+  it('offers Leave only when the page handles it', async () => {
+    const user = userEvent.setup();
+    const onLeave = vi.fn();
+    const { rerender } = render(<CallPanel campaignId="c1" active deps={deps} />);
+    await screen.findByRole('button', { name: 'Mute microphone' });
+    expect(screen.queryByRole('button', { name: 'Leave' })).not.toBeInTheDocument();
+    rerender(<CallPanel campaignId="c1" active deps={deps} onLeave={onLeave} />);
+    await user.click(screen.getByRole('button', { name: 'Leave' }));
+    expect(onLeave).toHaveBeenCalledTimes(1);
+  });
+
   it('explains a blocked microphone and stays in the call to listen', async () => {
     room.localParticipant.failMic = new DOMException('no', 'NotAllowedError');
     render(<CallPanel campaignId="c1" active deps={deps} />);

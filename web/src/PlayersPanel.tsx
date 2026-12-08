@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { ApiError, listGuests, removeGuest, type Guest } from './api.ts';
 import { ConfirmDialog } from './ConfirmDialog.tsx';
 
@@ -84,21 +84,14 @@ export function PlayersPanel({
           </ul>
         ))}
       {removing && (
-        <ConfirmDialog
-          title={`Remove ${removing.displayName}?`}
-          confirmLabel="Remove player"
-          busyLabel="Removing…"
-          danger
+        <RemoveGuestDialog
+          campaignId={campaignId}
+          guest={removing}
           returnFocusTo={headingRef}
           onClose={() => {
             setRemoving(null);
           }}
-          onConfirm={async () => {
-            try {
-              await removeGuest(campaignId, removing.id);
-            } catch (err) {
-              if (!(err instanceof ApiError && err.status === 404)) throw err;
-            }
+          onRemoved={() => {
             setState((prev) =>
               prev.status === 'ready'
                 ? { status: 'ready', guests: prev.guests.filter((g) => g.id !== removing.id) }
@@ -107,13 +100,48 @@ export function PlayersPanel({
             setRemoving(null);
             headingRef.current?.focus();
           }}
-        >
-          <p>
-            Their access is revoked immediately. They can rejoin only with a currently active
-            invitation link.
-          </p>
-        </ConfirmDialog>
+        />
       )}
     </section>
+  );
+}
+
+/** Confirms and performs removing a player from the campaign. */
+export function RemoveGuestDialog({
+  campaignId,
+  guest,
+  returnFocusTo,
+  onClose,
+  onRemoved,
+}: {
+  campaignId: string;
+  guest: { id: string; displayName: string };
+  returnFocusTo: RefObject<HTMLElement | null>;
+  onClose: () => void;
+  onRemoved: () => void;
+}) {
+  return (
+    <ConfirmDialog
+      title={`Remove ${guest.displayName}?`}
+      confirmLabel="Remove player"
+      busyLabel="Removing…"
+      danger
+      returnFocusTo={returnFocusTo}
+      onClose={onClose}
+      onConfirm={async () => {
+        try {
+          await removeGuest(campaignId, guest.id);
+        } catch (err) {
+          // Already gone counts as done.
+          if (!(err instanceof ApiError && err.status === 404)) throw err;
+        }
+        onRemoved();
+      }}
+    >
+      <p>
+        Their access is revoked immediately. They can rejoin only with a currently active invitation
+        link.
+      </p>
+    </ConfirmDialog>
   );
 }

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { e2eDM, signIn, uniqueName } from './fixtures.ts';
+import { e2eDM, goToTable, signIn, uniqueName } from './fixtures.ts';
 
 test('guests check camera and microphone in the waiting room; nothing is sent', async ({
   page,
@@ -21,7 +21,7 @@ test('guests check camera and microphone in the waiting room; nothing is sent', 
   });
   await guest.goto(link);
   await guest.getByLabel('Your display name').fill('Grog');
-  await guest.getByRole('button', { name: 'Join' }).click();
+  await guest.getByRole('button', { name: 'Join the table' }).click();
   await expect(guest.getByRole('heading', { name: 'Waiting room' })).toBeVisible();
 
   const check = guest.getByRole('region', { name: 'Camera and microphone' });
@@ -61,11 +61,12 @@ test('the DM can check devices before starting the session', async ({ page }) =>
   await page.getByLabel('New campaign name').fill(name);
   await page.getByRole('button', { name: 'Create campaign' }).click();
   await page.getByRole('list', { name: 'Campaigns' }).getByRole('link', { name }).click();
-  const live = page.getByRole('region', { name: 'Live session' });
-  await live.getByRole('button', { name: 'Test camera and microphone' }).click();
-  await expect(live.getByLabel('Your camera preview')).toBeVisible();
-  // Starting the session releases the preview (the call takes over in slice 3).
-  await live.getByRole('button', { name: 'Start session' }).click();
-  await expect(live.getByText(/Session in progress/)).toBeVisible();
-  await expect(live.getByLabel('Your camera preview')).toHaveCount(0);
+  await goToTable(page);
+  const check = page.getByRole('region', { name: 'Camera and microphone' });
+  await check.getByRole('button', { name: 'Test camera and microphone' }).click();
+  await expect(check.getByLabel('Your camera preview')).toBeVisible();
+  // Starting the session releases the preview; the call takes over.
+  await page.getByRole('button', { name: 'Start session' }).click();
+  await expect(page.getByText(/^Live since/)).toBeVisible();
+  await expect(page.getByLabel('Your camera preview')).toHaveCount(0);
 });

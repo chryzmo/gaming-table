@@ -27,10 +27,11 @@ test('guest joins through the shared link, is remembered, and loses access when 
   const guestContext = await browser.newContext();
   const guest = await guestContext.newPage();
   await guest.goto(link);
-  await expect(guest.getByText(/You’re invited to/)).toContainText(name);
+  await expect(guest.getByText(/You’re invited to/)).toBeVisible();
+  await expect(guest.getByRole('heading', { name })).toBeVisible();
   expect(guest.url()).not.toContain('#');
   await guest.getByLabel('Your display name').fill('Grog');
-  await guest.getByRole('button', { name: 'Join' }).click();
+  await guest.getByRole('button', { name: 'Join the table' }).click();
   await expect(guest.getByRole('heading', { name: 'Waiting room' })).toBeVisible();
   await expect(guest.getByText(/Hi Grog/)).toBeVisible();
 
