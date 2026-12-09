@@ -216,5 +216,7 @@ session endpoint for guests, and the campaign for the DM.
 - 64 queued outgoing messages per connection; a client that falls further
   behind is disconnected with 1013 rather than slowing the server.
 - 100 connections per campaign.
-- The server pings every 25 seconds and closes connections that don't answer
-  within 15 seconds.
+- The server pings every 25 seconds and drops connections that don't answer
+  within 15 seconds, without a closing handshake (the peer is gone). The
+  participant then leaves the session's list; the client reconnects when its
+  network returns and receives a full snapshot.

@@ -34,7 +34,10 @@ type env struct {
 
 func newEnv(t *testing.T) *env { return newEnvWithMedia(t, nil) }
 
-func newEnvWithMedia(t *testing.T, lk *media.Client) *env {
+func newEnvWithMedia(t *testing.T, lk *media.Client) *env { return newEnvWith(t, lk, nil) }
+
+// newEnvWith lets a test adjust the WebSocket handler before serving.
+func newEnvWith(t *testing.T, lk *media.Client, tune func(*Handler)) *env {
 	t.Helper()
 	db, err := storage.Open(t.Context(), t.TempDir())
 	if err != nil {
@@ -56,6 +59,9 @@ func newEnvWithMedia(t *testing.T, lk *media.Client) *env {
 		hub.UseMedia(lk)
 	}
 	liveH := NewHandler(hub, logger, authH, campStore, guestH)
+	if tune != nil {
+		tune(liveH)
+	}
 	campH.OnDeleted(hub.CampaignDeleted)
 	guestH.OnRemoved(hub.GuestRemoved)
 	assetStore, err := asset.NewStore(db, t.TempDir(), asset.Limits{MaxUploadBytes: 1 << 20, QuotaBytes: 10 << 20})
