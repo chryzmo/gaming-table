@@ -257,6 +257,10 @@ func TestCampaignStateSurvivesRestart(t *testing.T) {
 	}
 	player.send("moveToken", `,"tokenId":"`+hero.ID+`","x":150,"y":120`)
 	host.waitFor("moved", func(st liveState) bool {
+		// Snapshots from before sharing may still be queued.
+		if st.Scene == nil {
+			return false
+		}
 		for _, tk := range st.Scene.Tokens {
 			if tk.ID == hero.ID {
 				return tk.X == 150 && tk.Y == 120

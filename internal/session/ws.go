@@ -27,8 +27,10 @@ const (
 	maxMessagesPerWindow = 30
 	rateWindow           = 10 * time.Second
 	writeTimeout         = 10 * time.Second
-	pingInterval         = 25 * time.Second
-	pongTimeout          = 15 * time.Second
+	// A peer whose network vanished sends no close frame; it is noticed when
+	// a ping goes unanswered.
+	pingInterval = 25 * time.Second
+	pongTimeout  = 15 * time.Second
 )
 
 var requestIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
@@ -43,6 +45,8 @@ type Handler struct {
 	auth      *auth.Handler
 	campaigns *campaign.Store
 	guests    *guest.Handler
+	// Ping timings; tests shorten them.
+	pingInterval, pongTimeout time.Duration
 }
 
 // UseScenes enables scenes and tokens. Call before serving.
@@ -50,7 +54,8 @@ func (h *Handler) UseScenes(s *tabletop.Store) { h.hub.UseScenes(s) }
 
 // NewHandler returns the WebSocket endpoint.
 func NewHandler(hub *Hub, logger *slog.Logger, authH *auth.Handler, campaigns *campaign.Store, guests *guest.Handler) *Handler {
-	return &Handler{hub: hub, logger: logger, auth: authH, campaigns: campaigns, guests: guests}
+	return &Handler{hub: hub, logger: logger, auth: authH, campaigns: campaigns, guests: guests,
+		pingInterval: pingInterval, pongTimeout: pongTimeout}
 }
 
 // Register adds the route to mux.
@@ -173,17 +178,20 @@ func (h *Handler) writeLoop(ctx context.Context, conn *websocket.Conn, c *client
 }
 
 func (h *Handler) pingLoop(ctx context.Context, conn *websocket.Conn, c *client) {
-	t := time.NewTicker(pingInterval)
+	t := time.NewTicker(h.pingInterval)
 	defer t.Stop()
 	for {
 		select {
 		case <-c.done:
 			return
 		case <-t.C:
-			pctx, cancel := context.WithTimeout(ctx, pongTimeout)
+			pctx, cancel := context.WithTimeout(ctx, h.pongTimeout)
 			err := conn.Ping(pctx)
 			cancel()
 			if err != nil {
+				// The peer is gone: a close handshake would only wait for it,
+				// keeping the participant listed for seconds longer.
+				_ = conn.CloseNow()
 				c.close(websocket.StatusGoingAway, "ping timeout")
 				return
 			}

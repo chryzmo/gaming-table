@@ -696,6 +696,23 @@ keeps its own tokens and visible area (D39, D41).
   button gets a dot. Rolls already in the history when the page loads are not
   announced.
 
+**D50. Reconnection (M7 slice 1, 2026-12-09).** No protocol change: a
+reconnecting client already receives a full snapshot, filtered for it, and the
+server keeps everything a live session shows (scene, tokens, visible area,
+presentation, dice history) while participants come and go.
+- **Dead connections.** A participant whose network vanishes sends no close
+  frame. The server notices when a ping goes unanswered (25 s interval, 15 s
+  wait) and now drops the connection at once instead of attempting a closing
+  handshake with a peer that is gone, which kept them listed for seconds
+  more. The timings are handler fields so tests can shorten them.
+- **Testing.** Go tests cover abrupt disconnects (no close frame) of a player
+  and of the DM, and a peer that stops answering pings. The browser test cuts
+  each browser's TCP connection to the application through a relay; it does
+  not use Chromium's offline emulation, which keeps open WebSockets alive
+  (they even answer pings) and does not disturb the call's media at all. The
+  call is therefore not cut in automated tests: the LiveKit client's own
+  reconnection after a real network loss is a manual check.
+
 ## Notes for future managed hosting
 
 Recorded 2026-12-08 at the maintainer's request; not scheduled. ARCHITECTURE

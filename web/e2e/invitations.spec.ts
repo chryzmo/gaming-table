@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { e2eDM, signIn, uniqueName } from './fixtures.ts';
+import { distinctAddress, e2eDM, signIn, uniqueName } from './fixtures.ts';
 
 async function createCampaign(page: Page, name: string) {
   await page.getByLabel('New campaign name').fill(name);
@@ -31,6 +31,7 @@ test('guest joins through the shared link, is remembered, and loses access when 
   await expect(guest.getByRole('heading', { name })).toBeVisible();
   expect(guest.url()).not.toContain('#');
   await guest.getByLabel('Your display name').fill('Grog');
+  await distinctAddress(guest);
   await guest.getByRole('button', { name: 'Join the table' }).click();
   await expect(guest.getByRole('heading', { name: 'Waiting room' })).toBeVisible();
   await expect(guest.getByText(/Hi Grog/)).toBeVisible();

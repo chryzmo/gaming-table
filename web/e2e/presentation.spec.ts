@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import {
+  distinctAddress,
   e2eDM,
   goToTable,
   instrumentWebRTC,
@@ -162,6 +163,7 @@ test('presenting an image and changing views never interrupts audio', async ({ p
   try {
     await grog.goto(link);
     await grog.getByLabel('Your display name').fill('Grog');
+    await distinctAddress(grog);
     await grog.getByRole('button', { name: 'Join the table' }).click();
 
     // Conversation: each hears the other.
