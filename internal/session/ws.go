@@ -233,8 +233,18 @@ func (h *Handler) handle(ctx context.Context, c *client, typ websocket.MessageTy
 		return true
 	}
 
-	if (cmd.SceneID != "") != (cmd.Type == CmdShareScene) {
-		return fail("invalid_message", "sceneId is required by shareScene and not allowed otherwise")
+	needsScene := cmd.Type == CmdShareScene || cmd.Type == CmdSetVisibility
+	if (cmd.SceneID != "") != needsScene {
+		return fail("invalid_message", "sceneId is required by shareScene and setVisibility and not allowed otherwise")
+	}
+	var visibility *tabletop.Rect
+	if (cmd.Visibility != nil) != (cmd.Type == CmdSetVisibility) {
+		return fail("invalid_message", "visibility is required by setVisibility and not allowed otherwise")
+	} else if cmd.Visibility != nil {
+		var ok bool
+		if visibility, ok = parseVisibility(cmd.Visibility); !ok {
+			return fail("invalid_message", "visibility must be null or {x, y, width, height} in map pixels")
+		}
 	}
 	isMove := cmd.Type == CmdMoveToken
 	if (cmd.TokenID != "") != isMove || (cmd.X != nil) != isMove || (cmd.Y != nil) != isMove {
@@ -264,7 +274,7 @@ func (h *Handler) handle(ctx context.Context, c *client, typ websocket.MessageTy
 			h.logger.Error("move token", "error", err)
 			return fail("internal", "internal server error")
 		}
-	case CmdStartSession, CmdEndSession, CmdShareScene, CmdStopSharing:
+	case CmdStartSession, CmdEndSession, CmdShareScene, CmdStopSharing, CmdSetVisibility:
 		if c.role != RoleDM {
 			return fail("forbidden", "only the game master can do that")
 		}
@@ -285,6 +295,16 @@ func (h *Handler) handle(ctx context.Context, c *client, typ websocket.MessageTy
 			h.hub.end(c.campaignID)
 		case CmdStopSharing:
 			h.hub.stopSharing(c.campaignID)
+		case CmdSetVisibility:
+			switch err := h.hub.setVisibility(ctx, c.campaignID, cmd.SceneID, visibility); {
+			case errors.Is(err, errNoSuchScene):
+				return fail("not_found", "that scene is not shared")
+			case errors.Is(err, errBadVisibility):
+				return fail("invalid_visibility", "the visible area must be a rectangle of at least 1 pixel within the map")
+			case err != nil:
+				h.logger.Error("set visibility", "error", err)
+				return fail("internal", "internal server error")
+			}
 		case CmdShareScene:
 			err := h.hub.shareScene(ctx, c.campaignID, cmd.SceneID)
 			if errors.Is(err, tabletop.ErrNotFound) {
@@ -299,6 +319,24 @@ func (h *Handler) handle(ctx context.Context, c *client, typ websocket.MessageTy
 	}
 	h.reply(c, ResultMessage{Type: MsgResult, RequestID: cmd.RequestID})
 	return true
+}
+
+// parseVisibility reads setVisibility's rectangle: null, or an object with
+// exactly x, y, width and height. Bounds are checked against the map later.
+func parseVisibility(raw json.RawMessage) (*tabletop.Rect, bool) {
+	if string(bytes.TrimSpace(raw)) == "null" {
+		return nil, true
+	}
+	var v struct {
+		X, Y          *float64
+		Width, Height *float64
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if dec.Decode(&v) != nil || v.X == nil || v.Y == nil || v.Width == nil || v.Height == nil {
+		return nil, false
+	}
+	return &tabletop.Rect{X: *v.X, Y: *v.Y, Width: *v.Width, Height: *v.Height}, true
 }
 
 func (h *Handler) reply(c *client, msg any) {

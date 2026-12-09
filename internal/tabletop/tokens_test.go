@@ -1,6 +1,7 @@
 package tabletop
 
 import (
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -55,6 +56,39 @@ func TestBundledArtIsInert(t *testing.T) {
 		}
 		if len(b) > 4096 {
 			t.Errorf("%s.svg is %d bytes; keep silhouettes simple", a, len(b))
+		}
+	}
+}
+
+func TestVisibilityRect(t *testing.T) {
+	r := Rect{X: 10, Y: 20, Width: 100, Height: 50}
+	for _, c := range []struct {
+		x, y float64
+		in   bool
+	}{
+		{10, 20, true}, {110, 70, true}, {60, 45, true},
+		{9.99, 45, false}, {110.01, 45, false}, {60, 19.99, false}, {60, 70.01, false},
+	} {
+		if got := r.Contains(c.x, c.y); got != c.in {
+			t.Errorf("Contains(%v, %v) = %v", c.x, c.y, got)
+		}
+	}
+	nan := math.NaN()
+	for _, c := range []struct {
+		r  Rect
+		ok bool
+	}{
+		{Rect{0, 0, 400, 300}, true},
+		{Rect{399, 299, 1, 1}, true},
+		{Rect{0, 0, 0.5, 10}, false},
+		{Rect{-0.1, 0, 10, 10}, false},
+		{Rect{0, 0, 400.1, 10}, false},
+		{Rect{390, 0, 11, 10}, false},
+		{Rect{0, 0, nan, 10}, false},
+		{Rect{0, 0, math.Inf(1), 10}, false},
+	} {
+		if got := ValidVisibility(c.r, 400, 300); got != c.ok {
+			t.Errorf("ValidVisibility(%+v) = %v", c.r, got)
 		}
 	}
 }

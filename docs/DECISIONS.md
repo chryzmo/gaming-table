@@ -570,6 +570,28 @@ considered; drawing our own avoids any provenance question.
 - **Protocol.** `art` is a new field in the token object, so the protocol
   version stays 2; clients treat a missing or unknown `art` as none.
 
+**D45. The visibility window (2026-12-08).** Each scene may limit what players
+see to one rectangle in map pixels, or reveal the whole map (the default).
+- **Storage.** Four nullable columns on `scenes` (migration 0008), all set or
+  all null. A window is at least 1 pixel each way and within the map.
+- **Rule.** Guests receive a token only if it is not hidden and its centre is
+  inside the window, edges included. The same rule decides which token images
+  a guest may fetch and which tokens a guest may move; guests cannot move a
+  token out of the window. The DM sees and moves everything.
+- **Changing it.** Over REST (`PUT`/`DELETE …/scenes/{sceneId}/visibility`)
+  for any scene, or the `setVisibility` WebSocket command for the shared
+  scene. The command names the scene, so a command sent just before the DM
+  shared another scene is refused rather than applied to the new one. Either
+  way, a change to the shared scene re-sends everyone's state.
+- **Protocol version 3.** Older clients would show players the whole map, so
+  the version changes and they reload. Clients refuse a snapshot whose window
+  they cannot read rather than fall back to the whole map.
+- **Concealment, not confidentiality.** Players still receive the whole map
+  image; the window hides tokens from them but only clips the map visually
+  (ARCHITECTURE).
+- **Presentation (M4 slice 3).** Decided by the maintainer: a presented image
+  covers the shared map for everyone; stopping it returns to the map.
+
 ## Notes for future managed hosting
 
 Recorded 2026-12-08 at the maintainer's request; not scheduled. ARCHITECTURE

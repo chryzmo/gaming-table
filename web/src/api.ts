@@ -449,10 +449,41 @@ export interface SceneMap {
   height: number;
 }
 
+/** A rectangle in map pixels; (x, y) is its top-left corner. */
+export interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 export interface Scene {
   id: string;
   name: string;
   map: SceneMap;
+  /** The part of the map players see, or null when the whole map is revealed. */
+  visibility: Rect | null;
+}
+
+/**
+ * Reads a visibility window: null (whole map) or a rectangle. Returns
+ * undefined for anything else, which callers must treat as invalid rather
+ * than as "whole map".
+ */
+export function parseVisibility(value: unknown): Rect | null | undefined {
+  if (value === null) return null;
+  if (
+    isRecord(value) &&
+    typeof value.x === 'number' &&
+    typeof value.y === 'number' &&
+    typeof value.width === 'number' &&
+    typeof value.height === 'number' &&
+    value.width > 0 &&
+    value.height > 0
+  ) {
+    return { x: value.x, y: value.y, width: value.width, height: value.height };
+  }
+  return undefined;
 }
 
 export function parseSceneMap(value: unknown): SceneMap | null {
@@ -469,7 +500,9 @@ export function parseSceneMap(value: unknown): SceneMap | null {
 export function parseScene(value: unknown): Scene {
   if (isRecord(value) && typeof value.id === 'string' && typeof value.name === 'string') {
     const map = parseSceneMap(value.map);
-    if (map) return { id: value.id, name: value.name, map };
+    // A server older than the visibility window sends none: the whole map.
+    const visibility = 'visibility' in value ? parseVisibility(value.visibility) : null;
+    if (map && visibility !== undefined) return { id: value.id, name: value.name, map, visibility };
   }
   throw new ApiError(0, 'invalid_response', 'unexpected response from server');
 }
