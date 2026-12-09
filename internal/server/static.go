@@ -28,6 +28,7 @@ func newStaticHandler(dir string) (*staticHandler, error) {
 	}
 	h := &staticHandler{fsys: root.FS()}
 	if _, err := fs.Stat(h.fsys, "index.html"); err != nil {
+		_ = root.Close()
 		return nil, fmt.Errorf("GT_WEB_DIR: %s has no index.html (run the frontend build): %w", dir, err)
 	}
 	return h, nil

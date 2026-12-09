@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -13,7 +14,12 @@ import (
 func openTemp(t *testing.T) *sql.DB {
 	t.Helper()
 	// Spaces and URI metacharacters in the path must not break the DSN.
-	dir := filepath.Join(t.TempDir(), "dir with space #%?")
+	// Windows forbids '?' in file names, so it is only exercised elsewhere.
+	name := "dir with space #%?"
+	if runtime.GOOS == "windows" {
+		name = "dir with space #%"
+	}
+	dir := filepath.Join(t.TempDir(), name)
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		t.Fatal(err)
 	}

@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -98,8 +99,10 @@ func NormalizeName(s string) (string, error) {
 // NameFromFilename derives a default display name from an uploaded file's
 // name: the base name without its extension, shortened to fit.
 func NameFromFilename(filename string) string {
-	base := filepath.Base(strings.ReplaceAll(strings.ToValidUTF8(filename, ""), `\`, "/"))
-	base = strings.TrimSuffix(base, filepath.Ext(base))
+	// The name comes from the browser, not this OS: parse it with slash-only
+	// path rules so the result is the same on every server platform.
+	base := path.Base(strings.ReplaceAll(strings.ToValidUTF8(filename, ""), `\`, "/"))
+	base = strings.TrimSuffix(base, path.Ext(base))
 	base = strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {
 			return -1

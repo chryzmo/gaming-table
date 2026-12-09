@@ -47,6 +47,9 @@ export default defineConfig({
   testDir: './e2e',
   // With voice/video, every multi-browser test also encodes and decodes video.
   timeout: mediaE2E ? 60_000 : 30_000,
+  // Unset: Playwright's default (half the CPU cores). scripts/e2e.sh lowers it
+  // on Docker Desktop, where media through port forwarding costs more.
+  ...(process.env.GT_E2E_WORKERS ? { workers: Number(process.env.GT_E2E_WORKERS) } : {}),
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
@@ -79,19 +82,12 @@ export default defineConfig({
     : {
         // A fresh data directory per run keeps tests independent of local state.
         // DM accounts are created through the real CLI, as an operator would.
-        command: [
-          'rm -rf web/.e2e-data',
-          'mkdir -p web/.e2e-data',
-          'go build -o web/.e2e-data/gaming-table ./cmd/gaming-table',
-          ...e2eAccounts.map(
-            (a) =>
-              `printf '%s\\n' '${a.password}' | web/.e2e-data/gaming-table dm create ${a.username} --password-stdin`,
-          ),
-          'exec web/.e2e-data/gaming-table serve',
-        ].join(' && '),
+        // Run through bash explicitly: on Windows the default shell is cmd.exe.
+        command: 'bash scripts/e2e-server.sh',
         cwd: '..',
         url: `${baseURL}/api/health`,
         env: {
+          GT_E2E_ACCOUNTS: e2eAccounts.map((a) => `${a.username}:${a.password}`).join('\n'),
           GT_ADDR: `127.0.0.1:${String(port)}`,
           GT_DATA_DIR: 'web/.e2e-data',
           GT_WEB_DIR: 'web/dist',

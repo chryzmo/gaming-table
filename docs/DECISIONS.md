@@ -109,6 +109,18 @@ never be committed but is itself private (such as maintainer hostnames) goes
 in the untracked `.git/info/forbidden-patterns`, which both hooks enforce.
 The hooks have regression tests (`scripts/test-pre-commit.sh`) that run in CI.
 
+**D43. Development on native Windows through Git Bash (2026-12-08).** Linux
+(including WSL) and native Windows are both supported development platforms.
+Windows uses the same Makefile, scripts and hooks under Git Bash, with GNU
+Make on `PATH`; there is no parallel PowerShell or cmd tooling to keep in
+sync. The shared tooling avoids POSIX-only assumptions instead: tool paths are
+quoted (home directories may contain spaces), `make tools` installs the
+Windows builds of gitleaks and golangci-lint, and Playwright starts its server
+through `bash scripts/e2e-server.sh` rather than the platform shell. On Docker
+Desktop (no Linux host networking), `scripts/e2e.sh` publishes LiveKit's ports
+on loopback and sends webhooks via `host.docker.internal`. On a Linux engine
+it behaves as before. CI stays Linux-only.
+
 ## M1: Accounts, campaigns, invitations, waiting room
 
 Product decisions by the maintainer (2026-12-04):
