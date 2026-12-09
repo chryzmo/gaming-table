@@ -78,6 +78,13 @@ type ListResponse struct {
 	MaxDimension int `json:"maxDimension"`
 }
 
+// InUseResponse is the body of a 409 asset_in_use reply to DELETE: the usual
+// error, and the scenes that still show the image.
+type InUseResponse struct {
+	httpapi.ErrorResponse
+	Uses []Use `json:"uses"`
+}
+
 // UpdateRequest is the body of PATCH /api/assets/{id}.
 type UpdateRequest struct {
 	Kind string `json:"kind"`
@@ -106,6 +113,17 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request, dm auth.Account) {
 		h.fail(w, r, err)
 		return
 	}
+	h.writeWithUses(w, r, dm, a)
+}
+
+// writeWithUses answers with the asset and the scenes that show it.
+func (h *Handler) writeWithUses(w http.ResponseWriter, r *http.Request, dm auth.Account, a Asset) {
+	uses, err := h.store.Uses(r.Context(), dm.ID, a.ID)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	a.Uses = uses
 	httpapi.WriteJSON(w, http.StatusOK, a)
 }
 
@@ -215,7 +233,7 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request, dm auth.Account
 		h.fail(w, r, err)
 		return
 	}
-	httpapi.WriteJSON(w, http.StatusOK, a)
+	h.writeWithUses(w, r, dm, a)
 }
 
 func (h *Handler) delete(w http.ResponseWriter, r *http.Request, dm auth.Account) {
@@ -275,7 +293,14 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, ErrTooManyBytes):
 		h.writeTooLarge(w)
 	case errors.Is(err, ErrInUse):
-		httpapi.WriteError(w, http.StatusConflict, "asset_in_use", err.Error())
+		uses := []Use{}
+		if e, ok := errors.AsType[*InUseError](err); ok && e.Uses != nil {
+			uses = e.Uses
+		}
+		httpapi.WriteJSON(w, http.StatusConflict, InUseResponse{
+			ErrorResponse: httpapi.ErrorResponse{Error: httpapi.ErrorBody{Code: "asset_in_use", Message: inUseMessage(uses)}},
+			Uses:          uses,
+		})
 	case errors.Is(err, ErrQuota):
 		httpapi.WriteError(w, http.StatusConflict, "quota_exceeded", err.Error())
 	case errors.Is(err, ErrLimitReached):
@@ -283,5 +308,22 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 	default:
 		h.logger.ErrorContext(r.Context(), "asset request failed", "error", err)
 		httpapi.Internal(w)
+	}
+}
+
+// inUseMessage names the scenes that show an image, e.g. "“Crypt” in Tomb of
+// Horrors uses this image; remove it first".
+func inUseMessage(uses []Use) string {
+	if len(uses) == 0 {
+		return ErrInUse.Error()
+	}
+	first := fmt.Sprintf("“%s” in %s", uses[0].SceneName, uses[0].CampaignName)
+	switch len(uses) {
+	case 1:
+		return first + " uses this image; remove it from the scene first"
+	case 2:
+		return fmt.Sprintf("%s and 1 other scene use this image; remove it from them first", first)
+	default:
+		return fmt.Sprintf("%s and %d other scenes use this image; remove it from them first", first, len(uses)-1)
 	}
 }

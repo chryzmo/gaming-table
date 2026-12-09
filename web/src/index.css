@@ -703,6 +703,21 @@ button.chip-button[aria-pressed='true']:hover:not(:disabled) {
   overflow-wrap: anywhere;
 }
 
+.asset-uses summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.use-list {
+  list-style: none;
+  margin: 0.35rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.25rem;
+  overflow-wrap: anywhere;
+}
+
 /* ---------- Dialogs, popovers and menus ---------- */
 
 .backdrop {

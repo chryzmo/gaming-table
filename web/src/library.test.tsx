@@ -23,7 +23,7 @@ function mockServer(routes: Record<string, Handler>) {
 
 const signedIn = () => Response.json({ dm: { id: 'dm1', username: 'alice' } });
 
-function asset(id: string, name: string, kind: Asset['kind']): Asset {
+function asset(id: string, name: string, kind: Asset['kind'], uses: Asset['uses'] = []): Asset {
   return {
     id,
     kind,
@@ -34,8 +34,26 @@ function asset(id: string, name: string, kind: Asset['kind']): Asset {
     bytes: 3 << 20,
     createdAt: '2026-12-08T00:00:00Z',
     updatedAt: '2026-12-08T00:00:00Z',
+    uses,
   };
 }
+
+const crypt = {
+  campaignId: 'c1',
+  campaignName: 'Abbey',
+  sceneId: 's1',
+  sceneName: 'Crypt',
+  map: true,
+  tokens: 2,
+};
+const tomb = {
+  campaignId: 'c2',
+  campaignName: 'Barrow',
+  sceneId: 's2',
+  sceneName: 'Tomb',
+  map: false,
+  tokens: 1,
+};
 
 function library(assets: Asset[]) {
   return Response.json({
@@ -192,20 +210,73 @@ describe('library', () => {
     expect(await screen.findByRole('heading', { name: 'Library' })).toBeInTheDocument();
   });
 
-  it('explains that an image used by a scene cannot be deleted', async () => {
+  it('shows where each image is used', async () => {
     mockServer({
       'GET /api/auth/session': signedIn,
-      'GET /api/assets': () => library([asset('a1', 'Old Mill', 'map')]),
-      'DELETE /api/assets/a1': () =>
-        Response.json({ error: { code: 'asset_in_use', message: 'in use' } }, { status: 409 }),
+      'GET /api/assets': () =>
+        library([asset('a1', 'Cave', 'map', [crypt, tomb]), asset('a2', 'Spare', 'map')]),
+    });
+    const user = userEvent.setup();
+    renderAt('/library');
+    const cave = await screen.findByRole('listitem', { name: 'Cave' });
+    await user.click(within(cave).getByText('Used in 2 scenes'));
+    expect(within(cave).getByRole('link', { name: 'Crypt' })).toHaveAttribute(
+      'href',
+      '/campaigns/c1/scenes?scene=s1',
+    );
+    expect(within(cave).getByText('in Abbey · map, 2 tokens')).toBeVisible();
+    expect(within(cave).getByText('in Barrow · 1 token')).toBeVisible();
+    expect(
+      within(screen.getByRole('listitem', { name: 'Spare' })).getByText('Not in any scene'),
+    ).toBeVisible();
+  });
+
+  it('names the scenes using an image instead of deleting it', async () => {
+    const deleted = vi.fn();
+    mockServer({
+      'GET /api/auth/session': signedIn,
+      'GET /api/assets': () => library([asset('a1', 'Cave', 'map', [crypt, tomb])]),
+      'DELETE /api/assets/a1': () => {
+        deleted();
+        return new Response(null, { status: 204 });
+      },
+    });
+    const user = userEvent.setup();
+    renderAt('/library');
+    await user.click(await screen.findByRole('button', { name: 'Options for Cave' }));
+    await user.click(screen.getByRole('button', { name: 'Delete' }));
+    const dialog = screen.getByRole('alertdialog', { name: '“Cave” is in use' });
+    expect(
+      within(dialog).getByText(
+        'It can’t be deleted while scenes use it. Delete the tokens showing it and the scene using it as a map first.',
+      ),
+    ).toBeVisible();
+    expect(within(dialog).getByRole('link', { name: 'Tomb' })).toBeVisible();
+    expect(within(dialog).queryByRole('button', { name: 'Delete image' })).toBeNull();
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(deleted).not.toHaveBeenCalled();
+  });
+
+  it('lists the scenes when one starts using an image during deletion', async () => {
+    let inUse = false;
+    mockServer({
+      'GET /api/auth/session': signedIn,
+      'GET /api/assets': () => library([asset('a1', 'Old Mill', 'map', inUse ? [crypt] : [])]),
+      'DELETE /api/assets/a1': () => {
+        inUse = true;
+        return Response.json(
+          { error: { code: 'asset_in_use', message: 'in use' }, uses: [crypt] },
+          { status: 409 },
+        );
+      },
     });
     const user = userEvent.setup();
     renderAt('/library');
     await user.click(await screen.findByRole('button', { name: 'Options for Old Mill' }));
     await user.click(screen.getByRole('button', { name: 'Delete' }));
     await user.click(screen.getByRole('button', { name: 'Delete image' }));
-    expect(
-      await screen.findByText('A scene uses this image. Delete the scene first.'),
-    ).toBeVisible();
+    const dialog = await screen.findByRole('alertdialog', { name: '“Old Mill” is in use' });
+    expect(within(dialog).getByRole('link', { name: 'Crypt' })).toBeVisible();
   });
 });
