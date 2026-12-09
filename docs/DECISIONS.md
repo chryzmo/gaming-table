@@ -589,6 +589,17 @@ see to one rectangle in map pixels, or reveal the whole map (the default).
 - **Concealment, not confidentiality.** Players still receive the whole map
   image; the window hides tokens from them but only clips the map visually
   (ARCHITECTURE).
+- **DM interface (M4 slice 2).** The DM always sees the whole map; the area is
+  outlined and the rest dimmed, tokens outside included. "Limit what players
+  see" starts with the middle half of what the DM is looking at, ready to
+  adjust: drag the area to move it or a corner to resize it, or focus either
+  and use the arrow keys (Shift for larger steps); Escape stops adjusting.
+  Only the final rectangle is sent, rounded to whole map pixels, over REST
+  for any scene. "Reveal whole map" clears it.
+- **Players' interface.** Only the area of the map image is drawn (CSS
+  `clip-path`); fitting, zooming and panning work on the area rather than the
+  map, and a player's token drag stops at its edge. A player who has zoomed
+  keeps their zoom when the area changes, brought back to the new area.
 - **Presentation (M4 slice 3).** Decided by the maintainer: a presented image
   covers the shared map for everyone; stopping it returns to the map.
 

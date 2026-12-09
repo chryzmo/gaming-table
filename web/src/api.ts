@@ -538,6 +538,21 @@ export async function deleteScene(campaignId: string, sceneId: string): Promise<
   await apiRequest('DELETE', `${scenesPath(campaignId)}/${encodeURIComponent(sceneId)}`);
 }
 
+/**
+ * Limits what players see of the scene to a rectangle, or reveals the whole
+ * map (null). If the scene is shown, everyone's state updates at once.
+ */
+export async function setSceneVisibility(
+  campaignId: string,
+  sceneId: string,
+  visibility: Rect | null,
+): Promise<Scene> {
+  const path = `${scenesPath(campaignId)}/${encodeURIComponent(sceneId)}/visibility`;
+  return parseScene(
+    visibility ? await apiRequest('PUT', path, visibility) : await apiRequest('DELETE', path),
+  );
+}
+
 /** An image as anyone in the campaign may fetch it (guests: the shared map only). */
 export function campaignAssetFileURL(campaignId: string, assetId: string): string {
   return `/api/campaigns/${encodeURIComponent(campaignId)}/assets/${encodeURIComponent(assetId)}/file`;

@@ -8,10 +8,12 @@ import {
   listTokens,
   maxTokenLabelChars,
   minTokenSize,
+  setSceneVisibility,
   tokenArts,
   tokenColors,
   updateToken,
   type Asset,
+  type Rect,
   type Scene,
   type Token,
   type TokenArt,
@@ -22,6 +24,8 @@ import { ConfirmDialog } from './ConfirmDialog.tsx';
 import { FormDialog } from './FormDialog.tsx';
 import { MapView, type MapViewHandle } from './MapView.tsx';
 import { TokenArtImage, TokenLayer } from './Tokens.tsx';
+import { VisibilityFrame } from './VisibilityFrame.tsx';
+import { initialRect } from './visibility.ts';
 
 const colorNames: Record<TokenColor, string> = {
   red: 'Red',
@@ -55,6 +59,8 @@ function tokenError(err: unknown): string {
         return 'That image is no longer in your library.';
       case 'limit_reached':
         return 'This scene has the most tokens allowed. Remove one first.';
+      case 'invalid_visibility':
+        return 'The visible area must be on the map.';
     }
   }
   return 'That didn’t work. Try again.';
@@ -64,19 +70,23 @@ function tokenError(err: unknown): string {
  * The DM's view of one scene with its tokens. For the shared scene the
  * tokens come from the live state and moves go over the live connection;
  * for other scenes they are read and written over REST. Edits always use
- * REST; the server updates everyone when the scene is shared.
+ * REST; the server updates everyone when the scene is shared. The DM also
+ * sets the scene's visible area here (D45).
  */
 export function DMSceneMap({
   campaignId,
   scene,
   liveTokens,
   move,
+  onSceneChange,
 }: {
   campaignId: string;
   scene: Scene;
   /** The shared scene's tokens, or null when this scene is not shared. */
   liveTokens: Token[] | null;
   move: (id: string, x: number, y: number) => Promise<void>;
+  /** Called with the scene as the server returns it after a change. */
+  onSceneChange: (s: Scene) => void;
 }) {
   const [stored, setStored] = useState<{ sceneId: string; tokens: Token[] } | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -85,7 +95,16 @@ export function DMSceneMap({
   const viewRef = useRef<MapViewHandle>(null);
   const addRef = useRef<HTMLButtonElement>(null);
   const editRef = useRef<HTMLButtonElement>(null);
+  const areaMoveRef = useRef<HTMLButtonElement>(null);
+  const areaButtonRef = useRef<HTMLButtonElement>(null);
+  const [editingArea, setEditingArea] = useState(false);
   const shared = liveTokens !== null;
+  const area = scene.visibility;
+  if (editingArea && !area) setEditingArea(false);
+
+  useEffect(() => {
+    if (editingArea) areaMoveRef.current?.focus();
+  }, [editingArea]);
 
   const reload = () =>
     listTokens(campaignId, scene.id).then(
@@ -123,6 +142,22 @@ export function DMSceneMap({
     ? move
     : (id: string, x: number, y: number) => change(id, { x, y }).catch(() => undefined);
 
+  /** Sets or clears the visible area; the server updates players. */
+  async function setArea(r: Rect | null) {
+    setError(null);
+    try {
+      onSceneChange(await setSceneVisibility(campaignId, scene.id, r));
+    } catch (err) {
+      setError(tokenError(err));
+      throw err;
+    }
+  }
+
+  const stopEditingArea = () => {
+    setEditingArea(false);
+    areaButtonRef.current?.focus();
+  };
+
   const resize = (factor: number) => {
     if (!selected) return;
     const size = Math.min(Math.max(width, height), Math.max(minTokenSize, selected.size * factor));
@@ -139,19 +174,33 @@ export function DMSceneMap({
         viewRef={viewRef}
       >
         {(scale) => (
-          <TokenLayer
-            campaignId={campaignId}
-            tokens={tokens}
-            mapWidth={width}
-            mapHeight={height}
-            scale={scale}
-            onMove={onMove}
-            selectedId={selectedId}
-            onSelect={setSelectedId}
-          />
+          <>
+            <TokenLayer
+              campaignId={campaignId}
+              tokens={tokens}
+              mapWidth={width}
+              mapHeight={height}
+              scale={scale}
+              onMove={onMove}
+              selectedId={selectedId}
+              onSelect={setSelectedId}
+            />
+            {area && (
+              <VisibilityFrame
+                area={area}
+                mapWidth={width}
+                mapHeight={height}
+                scale={scale}
+                editing={editingArea}
+                onChange={setArea}
+                onDone={stopEditingArea}
+                moveRef={areaMoveRef}
+              />
+            )}
+          </>
         )}
       </MapView>
-      <div className="map-tools" role="toolbar" aria-label="Tokens">
+      <div className="map-tools" role="toolbar" aria-label="Map tools">
         {selected ? (
           <>
             <span className="map-tools-name">{selected.label}</span>
@@ -226,9 +275,57 @@ export function DMSceneMap({
             >
               Add token
             </button>
-            {tokens.length > 0 && (
-              <span className="hint">Select a token to edit, hide or remove it.</span>
+            {area ? (
+              <>
+                <button
+                  ref={areaButtonRef}
+                  type="button"
+                  className="secondary"
+                  aria-pressed={editingArea}
+                  onClick={() => {
+                    if (editingArea) stopEditingArea();
+                    else setEditingArea(true);
+                  }}
+                >
+                  Adjust visible area
+                </button>
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => {
+                    void setArea(null).catch(() => undefined);
+                  }}
+                >
+                  Reveal whole map
+                </button>
+              </>
+            ) : (
+              <button
+                ref={areaButtonRef}
+                type="button"
+                className="secondary"
+                onClick={() => {
+                  const region = viewRef.current?.onScreen() ?? { x: 0, y: 0, width, height };
+                  setArea(initialRect(region, scene.map)).then(
+                    () => {
+                      setEditingArea(true);
+                    },
+                    () => undefined,
+                  );
+                }}
+              >
+                Limit what players see
+              </button>
             )}
+            <span className="hint">
+              {editingArea
+                ? 'Drag the area or its corners, or use the arrow keys. Players see only the bright part.'
+                : area
+                  ? 'Players see only the bright part of the map.'
+                  : tokens.length > 0
+                    ? 'Select a token to edit, hide or remove it.'
+                    : null}
+            </span>
           </>
         )}
         {error && (

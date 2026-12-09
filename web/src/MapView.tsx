@@ -22,33 +22,42 @@ interface Size {
   height: number;
 }
 
-/** The view that shows the whole map, centred. */
-export function fitView(map: Size, box: Size): View {
+/**
+ * The part of the map a viewer is confined to, in map pixels: the whole map
+ * (x and y omitted) or, for players, the visible area.
+ */
+export type Area = Size & { x?: number; y?: number };
+
+/** The view that shows the whole area, centred. */
+export function fitView(area: Area, box: Size): View {
   if (box.width <= 0 || box.height <= 0) return { scale: 1, x: 0, y: 0 };
-  const scale = Math.min(box.width / map.width, box.height / map.height);
+  const scale = Math.min(box.width / area.width, box.height / area.height);
   return {
     scale,
-    x: (box.width - map.width * scale) / 2,
-    y: (box.height - map.height * scale) / 2,
+    x: (box.width - area.width * scale) / 2 - (area.x ?? 0) * scale,
+    y: (box.height - area.height * scale) / 2 - (area.y ?? 0) * scale,
   };
 }
 
 /** Zoom limits: from half the fitted size up to 4× the image's pixels. */
-export function scaleLimits(map: Size, box: Size): { min: number; max: number } {
-  const fit = fitView(map, box).scale;
+export function scaleLimits(area: Area, box: Size): { min: number; max: number } {
+  const fit = fitView(area, box).scale;
   return { min: fit / 2, max: Math.max(4, fit * 2) };
 }
 
-/** Keeps at least a quarter of the map's shorter visible side on screen. */
-export function clampView(v: View, map: Size, box: Size): View {
-  const w = map.width * v.scale;
-  const h = map.height * v.scale;
+/** Keeps at least a quarter of the area's shorter visible side on screen. */
+export function clampView(v: View, area: Area, box: Size): View {
+  const w = area.width * v.scale;
+  const h = area.height * v.scale;
   const keepX = Math.min(w, box.width) / 4;
   const keepY = Math.min(h, box.height) / 4;
+  // Where the area's top-left corner is on screen.
+  const ox = (area.x ?? 0) * v.scale;
+  const oy = (area.y ?? 0) * v.scale;
   return {
     scale: v.scale,
-    x: Math.min(box.width - keepX, Math.max(keepX - w, v.x)),
-    y: Math.min(box.height - keepY, Math.max(keepY - h, v.y)),
+    x: Math.min(box.width - keepX, Math.max(keepX - w, v.x + ox)) - ox,
+    y: Math.min(box.height - keepY, Math.max(keepY - h, v.y + oy)) - oy,
   };
 }
 
@@ -58,13 +67,13 @@ export function zoomAt(
   factor: number,
   px: number,
   py: number,
-  map: Size,
+  area: Area,
   box: Size,
 ): View {
-  const { min, max } = scaleLimits(map, box);
+  const { min, max } = scaleLimits(area, box);
   const scale = Math.min(max, Math.max(min, v.scale * factor));
   const k = scale / v.scale;
-  return clampView({ scale, x: px - (px - v.x) * k, y: py - (py - v.y) * k }, map, box);
+  return clampView({ scale, x: px - (px - v.x) * k, y: py - (py - v.y) * k }, area, box);
 }
 
 type Load = 'loading' | 'loaded' | 'failed';
@@ -73,18 +82,22 @@ type Load = 'loading' | 'loaded' | 'failed';
 export interface MapViewHandle {
   /** The map point at the centre of the screen, clamped to the map. */
   centre: () => { x: number; y: number };
+  /** The part of the map on screen, clamped to the map. */
+  onScreen: () => { x: number; y: number; width: number; height: number };
 }
 
 /**
  * Shows a map image that each person pans and zooms on their own screen:
  * drag or arrow keys to pan, the wheel, pinch, +/− or the buttons to zoom,
- * and 0 or "Fit" to see it all.
+ * and 0 or "Fit" to see it all. With a visible area, only that part of the
+ * image is drawn and the view stays on it (D45: concealment only).
  */
 export function MapView({
   src,
   width,
   height,
   label,
+  visibleArea = null,
   children,
   viewRef,
 }: {
@@ -93,6 +106,8 @@ export function MapView({
   height: number;
   /** Accessible name, e.g. the scene's name. */
   label: string;
+  /** For players: the only part of the map shown, or null for all of it. */
+  visibleArea?: { x: number; y: number; width: number; height: number } | null;
   /**
    * Content on the map (tokens), positioned in map pixels. It receives the
    * current scale (screen pixels per map pixel).
@@ -108,6 +123,8 @@ export function MapView({
   const [load, setLoad] = useState<Load>('loading');
   const helpId = useId();
   const map = { width, height };
+  // The part of the map this viewer is confined to.
+  const area: Area = visibleArea ?? map;
 
   // A different image starts fitted again.
   const [shown, setShown] = useState({ src, width, height });
@@ -132,7 +149,9 @@ export function MapView({
     };
   }, []);
 
-  const current: View | null = box.width > 0 ? (view ?? fitView(map, box)) : null;
+  // A view chosen before the area changed is kept, but brought back to it.
+  const current: View | null =
+    box.width > 0 ? (view ? clampView(view, area, box) : fitView(area, box)) : null;
 
   useImperativeHandle(viewRef, () => ({
     centre: () => {
@@ -141,14 +160,29 @@ export function MapView({
       const y = (box.height / 2 - current.y) / current.scale;
       return { x: Math.min(width, Math.max(0, x)), y: Math.min(height, Math.max(0, y)) };
     },
+    onScreen: () => {
+      if (!current) return { x: 0, y: 0, width, height };
+      const left = Math.max(0, -current.x / current.scale);
+      const top = Math.max(0, -current.y / current.scale);
+      const right = Math.min(width, (box.width - current.x) / current.scale);
+      const bottom = Math.min(height, (box.height - current.y) / current.scale);
+      return right > left && bottom > top
+        ? { x: left, y: top, width: right - left, height: bottom - top }
+        : { x: 0, y: 0, width, height };
+    },
   }));
 
+  const ax = visibleArea?.x ?? 0;
+  const ay = visibleArea?.y ?? 0;
+  const aw = visibleArea?.width ?? width;
+  const ah = visibleArea?.height ?? height;
   const update = useCallback(
     (fn: (v: View) => View) => {
       if (box.width <= 0) return;
-      setView((v) => fn(v ?? fitView({ width, height }, box)));
+      const a = { x: ax, y: ay, width: aw, height: ah };
+      setView((v) => fn(v ? clampView(v, a, box) : fitView(a, box)));
     },
-    [box, width, height],
+    [box, ax, ay, aw, ah],
   );
 
   // The wheel needs a non-passive listener to stop the page scrolling.
@@ -160,14 +194,21 @@ export function MapView({
       const r = el.getBoundingClientRect();
       const factor = Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0015));
       update((v) =>
-        zoomAt(v, factor, e.clientX - r.left, e.clientY - r.top, { width, height }, box),
+        zoomAt(
+          v,
+          factor,
+          e.clientX - r.left,
+          e.clientY - r.top,
+          { x: ax, y: ay, width: aw, height: ah },
+          box,
+        ),
       );
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => {
       el.removeEventListener('wheel', onWheel);
     };
-  }, [update, width, height, box]);
+  }, [update, ax, ay, aw, ah, box]);
 
   // Pointers: one drags, two pinch.
   const pointers = useRef(new Map<number, { x: number; y: number }>());
@@ -186,7 +227,7 @@ export function MapView({
       const dx = e.clientX - prev.x;
       const dy = e.clientY - prev.y;
       ps.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      update((v) => clampView({ ...v, x: v.x + dx, y: v.y + dy }, map, box));
+      update((v) => clampView({ ...v, x: v.x + dx, y: v.y + dy }, area, box));
       return;
     }
     const others = [...ps.entries()].filter(([id]) => id !== e.pointerId);
@@ -199,14 +240,14 @@ export function MapView({
     const r = el.getBoundingClientRect();
     const mx = (e.clientX + other.x) / 2 - r.left;
     const my = (e.clientY + other.y) / 2 - r.top;
-    update((v) => zoomAt(v, after / before, mx, my, map, box));
+    update((v) => zoomAt(v, after / before, mx, my, area, box));
   };
   const onPointerUp = (e: React.PointerEvent) => {
     pointers.current.delete(e.pointerId);
   };
 
   const zoomCentre = (factor: number) => {
-    update((v) => zoomAt(v, factor, box.width / 2, box.height / 2, map, box));
+    update((v) => zoomAt(v, factor, box.width / 2, box.height / 2, area, box));
   };
   const fit = () => {
     setView(null);
@@ -215,7 +256,7 @@ export function MapView({
   const onKeyDown = (e: KeyboardEvent) => {
     const step = Math.max(40, Math.min(box.width, box.height) / 8);
     const pan = (dx: number, dy: number) => {
-      update((v) => clampView({ ...v, x: v.x + dx, y: v.y + dy }, map, box));
+      update((v) => clampView({ ...v, x: v.x + dx, y: v.y + dy }, area, box));
     };
     switch (e.key) {
       case 'ArrowLeft':
@@ -284,6 +325,14 @@ export function MapView({
             width={width}
             height={height}
             draggable={false}
+            style={
+              visibleArea
+                ? {
+                    // In the image's own pixels, before the view's transform.
+                    clipPath: `inset(${String(visibleArea.y)}px ${String(width - visibleArea.x - visibleArea.width)}px ${String(height - visibleArea.y - visibleArea.height)}px ${String(visibleArea.x)}px)`,
+                  }
+                : undefined
+            }
             onLoad={() => {
               setLoad('loaded');
             }}
@@ -301,7 +350,7 @@ export function MapView({
       </div>
       <p id={helpId} className="visually-hidden">
         Drag or use the arrow keys to move around. Scroll, pinch or press plus and minus to zoom;
-        press 0 to see the whole map.
+        press 0 to see {visibleArea ? 'all you can see' : 'the whole map'}.
       </p>
       <div className="map-zoom" role="group" aria-label="Zoom">
         <button
@@ -329,7 +378,7 @@ export function MapView({
         <button
           type="button"
           className="map-zoom-button fit"
-          title="Show the whole map"
+          title={visibleArea ? 'Show all you can see' : 'Show the whole map'}
           onClick={fit}
         >
           Fit

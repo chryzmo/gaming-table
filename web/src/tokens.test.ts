@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseToken, tokenArts } from './api.ts';
-import { clampToMap, tokenInitials } from './Tokens.tsx';
+import { clampTo, tokenInitials } from './Tokens.tsx';
 import { sizeFor } from './TokenTools.tsx';
 
 describe('tokens', () => {
@@ -11,9 +11,13 @@ describe('tokens', () => {
     expect(tokenInitials('🐺 Wolf')).toBe('🐺W');
   });
 
-  it('keeps centres on the map', () => {
-    expect(clampToMap(-5, 50, 100, 80)).toEqual({ x: 0, y: 50 });
-    expect(clampToMap(120, 90, 100, 80)).toEqual({ x: 100, y: 80 });
+  it('keeps centres on the map, or in the visible area', () => {
+    const map = { x: 0, y: 0, width: 100, height: 80 };
+    expect(clampTo(-5, 50, map)).toEqual({ x: 0, y: 50 });
+    expect(clampTo(120, 90, map)).toEqual({ x: 100, y: 80 });
+    const area = { x: 20, y: 10, width: 30, height: 40 };
+    expect(clampTo(5, 60, area)).toEqual({ x: 20, y: 50 });
+    expect(clampTo(35, 30, area)).toEqual({ x: 35, y: 30 });
   });
 
   it('sizes tokens from the map, within the server limits', () => {
