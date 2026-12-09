@@ -14,6 +14,7 @@ import (
 
 	"github.com/chryzmo/gaming-table/internal/auth"
 	"github.com/chryzmo/gaming-table/internal/campaign"
+	"github.com/chryzmo/gaming-table/internal/dice"
 	"github.com/chryzmo/gaming-table/internal/guest"
 	"github.com/chryzmo/gaming-table/internal/httpapi"
 	"github.com/chryzmo/gaming-table/internal/tabletop"
@@ -249,6 +250,10 @@ func (h *Handler) handle(ctx context.Context, c *client, typ websocket.MessageTy
 	if (cmd.AssetID != "") != (cmd.Type == CmdPresent) {
 		return fail("invalid_message", "assetId is required by present and not allowed otherwise")
 	}
+	isRoll := cmd.Type == CmdRoll
+	if (cmd.Expression != "") != isRoll || (cmd.Audience != "") != isRoll {
+		return fail("invalid_message", "expression and audience are required by roll and not allowed otherwise")
+	}
 	isMove := cmd.Type == CmdMoveToken
 	if (cmd.TokenID != "") != isMove || (cmd.X != nil) != isMove || (cmd.Y != nil) != isMove {
 		return fail("invalid_message", "tokenId, x and y are required by moveToken and not allowed otherwise")
@@ -257,6 +262,31 @@ func (h *Handler) handle(ctx context.Context, c *client, typ websocket.MessageTy
 	switch cmd.Type {
 	case CmdGetSnapshot:
 		h.hub.resend(c)
+	case CmdRoll:
+		if !validAudience(cmd.Audience) {
+			return fail("invalid_message", "audience must be public, dm or private")
+		}
+		expr, err := dice.Parse(cmd.Expression)
+		if err != nil {
+			return fail("invalid_expression", err.Error())
+		}
+		if err := recheck(ctx); errors.Is(err, errNotAllowed) {
+			h.reply(c, ErrorMessage{Type: MsgError, RequestID: cmd.RequestID, Code: "unauthorized", Message: "you are no longer in this game"})
+			c.close(CloseUnauthorized, "not authorized")
+			return false
+		} else if err != nil {
+			h.logger.Error("recheck live authorization", "error", err)
+			return fail("internal", "internal server error")
+		}
+		switch err := h.hub.roll(c, expr, cmd.Audience); {
+		case errors.Is(err, errNotLive):
+			return fail("not_live", "dice can be rolled once the session has started")
+		case errors.Is(err, errRollsLimited):
+			return fail("rate_limited", "too many rolls; wait a moment")
+		case err != nil:
+			h.logger.Error("roll dice", "error", err)
+			return fail("internal", "internal server error")
+		}
 	case CmdMoveToken:
 		// Anyone admitted may move a visible token; authorization is
 		// rechecked as for every mutation.
