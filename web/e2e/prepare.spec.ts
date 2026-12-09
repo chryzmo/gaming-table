@@ -54,6 +54,9 @@ test('scenes are prepared from the campaign page, before and during a session', 
   await newScene(page, mapName, 'Crypt');
   await addToken(page, 'Goblin');
   await page.getByRole('button', { name: 'Limit what players see' }).click();
+  // Escape leaves editing the area once it has focus; sooner, it would
+  // close the map panel instead.
+  await expect(page.getByRole('button', { name: /^Visible area\./ })).toBeFocused();
   await page.keyboard.press('Escape');
   await newScene(page, mapName, 'Harbour');
   await addToken(page, 'Ship');
