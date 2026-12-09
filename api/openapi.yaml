@@ -307,6 +307,9 @@ paths:
     delete:
       operationId: deleteAsset
       summary: Delete an image and its file
+      description: |
+        If the image is being presented in a live session, the presentation
+        ends.
       responses:
         '204':
           description: Deleted.
@@ -851,9 +854,10 @@ paths:
       description: |
         The DM who owns the campaign may download any of their images. A
         guest may download only the map of the scene shared in the live
-        session, while it is shared; anything else is 404 whether or not it
-        exists. Guests may also download the images of the shared scene's
-        visible tokens. Headers as for `/api/assets/{id}/file`.
+        session, while it is shared, the images of the tokens they receive
+        (not hidden, inside the visibility window), and the image the DM
+        presents, while it is presented; anything else is 404 whether or not
+        it exists. Headers as for `/api/assets/{id}/file`.
       security:
         - dmSession: []
         - guestSession: []

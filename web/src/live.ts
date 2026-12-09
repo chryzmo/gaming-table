@@ -30,6 +30,27 @@ export interface LiveState {
   participants: LiveParticipant[];
   /** The battle map the DM shares; null when none, or when not admitted. */
   scene: SharedScene | null;
+  /** The image the DM presents over the scene; null when none, or when not admitted. */
+  presentation: Presentation | null;
+}
+
+/** An image the DM shows everyone (its library name is not sent). */
+export interface Presentation {
+  assetId: string;
+  width: number;
+  height: number;
+}
+
+function parsePresentation(v: unknown): Presentation | null | undefined {
+  if (v === null) return null;
+  return isRecord(v) &&
+    typeof v.assetId === 'string' &&
+    typeof v.width === 'number' &&
+    typeof v.height === 'number' &&
+    v.width > 0 &&
+    v.height > 0
+    ? { assetId: v.assetId, width: v.width, height: v.height }
+    : undefined;
 }
 
 /** The shared scene with its tokens (guests receive only visible ones). */
@@ -47,11 +68,20 @@ export type LiveStatus =
   | 'not-allowed';
 
 export type LiveCommand =
-  'startSession' | 'endSession' | 'getSnapshot' | 'shareScene' | 'stopSharing' | 'moveToken';
+  | 'startSession'
+  | 'endSession'
+  | 'getSnapshot'
+  | 'shareScene'
+  | 'stopSharing'
+  | 'moveToken'
+  | 'present'
+  | 'stopPresenting';
 
 /** Extra command fields: shareScene requires sceneId. */
 export interface LiveCommandParams {
   sceneId?: string;
+  /** present: the library image to show. */
+  assetId?: string;
   /** moveToken: the token and its new centre in map pixels. */
   tokenId?: string;
   x?: number;
@@ -78,6 +108,9 @@ export function parseSnapshot(v: unknown): { rev: number; state: LiveState } | n
   if (!isRecord(v) || v.type !== 'snapshot' || v.protocol !== protocolVersion) return null;
   if (typeof v.rev !== 'number' || !isRecord(v.state)) return null;
   const { you, session, dmConnected, participants, scene } = v.state;
+  // Added without a protocol change: missing means none.
+  const presentation = parsePresentation(v.state.presentation ?? null);
+  if (presentation === undefined) return null;
   if (
     !isRecord(you) ||
     (you.role !== 'dm' && you.role !== 'guest') ||
@@ -127,6 +160,7 @@ export function parseSnapshot(v: unknown): { rev: number; state: LiveState } | n
       dmConnected,
       participants: parsed.filter((p): p is LiveParticipant => p !== null),
       scene: sharedScene,
+      presentation,
     },
   };
 }

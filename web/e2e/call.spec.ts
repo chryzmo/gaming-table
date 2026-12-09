@@ -1,39 +1,18 @@
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test';
-import { e2eDM, goToTable, mediaE2E, removeAtTable, signIn, uniqueName } from './fixtures.ts';
+import {
+  e2eDM,
+  forceRelay,
+  goToTable,
+  instrumentWebRTC,
+  mediaE2E,
+  removeAtTable,
+  signIn,
+  uniqueName,
+} from './fixtures.ts';
 
 // Voice and video through a real LiveKit server (started by scripts/e2e.sh),
 // with Chromium's fake camera (test pattern) and microphone (a steady tone).
-//
-// GT_E2E_FORCE_RELAY=1 makes every browser send media only through TURN
-// relays, to prove TURN works (used against the remote install, see
-// docs/REMOTE-INSTALL.md).
-const forceRelay = process.env.GT_E2E_FORCE_RELAY === '1';
-
-/**
- * Records each page's peer connections (to inspect ICE servers and the
- * connection used) and, with forceRelay, allows only relayed candidates.
- */
-async function instrumentWebRTC(page: Page) {
-  await page.addInitScript((relayOnly: boolean) => {
-    const Original = window.RTCPeerConnection;
-    const w = window as unknown as { peerConnections: RTCPeerConnection[] };
-    w.peerConnections = [];
-    const adjust = (config?: RTCConfiguration): RTCConfiguration | undefined =>
-      relayOnly ? { ...config, iceTransportPolicy: 'relay' } : config;
-    const proto = Original.prototype;
-    const descriptor = Object.getOwnPropertyDescriptor(proto, 'setConfiguration');
-    const setConfiguration = descriptor?.value as
-      ((this: RTCPeerConnection, config?: RTCConfiguration) => void) | undefined;
-    proto.setConfiguration = function (this: RTCPeerConnection, config?: RTCConfiguration) {
-      setConfiguration?.call(this, adjust(config));
-    };
-    window.RTCPeerConnection = function (config?: RTCConfiguration) {
-      const pc = new Original(adjust(config));
-      w.peerConnections.push(pc);
-      return pc;
-    } as unknown as typeof RTCPeerConnection;
-  }, forceRelay);
-}
+// See instrumentWebRTC for GT_E2E_FORCE_RELAY.
 
 /** Candidate types (host, srflx, prflx, relay) of the page's active connections. */
 async function activeCandidateTypes(page: Page): Promise<string[]> {

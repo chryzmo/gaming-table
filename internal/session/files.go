@@ -13,8 +13,9 @@ import (
 //	GET /api/campaigns/{id}/assets/{assetId}/file
 //
 // The DM who owns the campaign may fetch any image in their library. A guest
-// may fetch only the shared scene's map and the images of its visible tokens,
-// while the session is live. Everything else is 404, whether or not it exists.
+// may fetch only the presented image, the shared scene's map and the images
+// of the tokens they can see, while the session is live (Hub.GuestAsset).
+// Everything else is 404, whether or not it exists.
 type FileHandler struct {
 	h      *Handler
 	assets *asset.Store

@@ -32,15 +32,19 @@ import { DMSceneMap } from './TokenTools.tsx';
 /**
  * The battle map panel: a large card over the call (D38). It is not modal:
  * the call controls stay usable and audio is unaffected. Escape closes it.
+ * Presented images use it too.
  */
-function MapPanel({
+export function MapPanel({
   title,
   hideTitle = false,
+  closeLabel = 'Close map',
   controls,
   onClose,
   children,
 }: {
   title: string;
+  /** Names the close button, e.g. "Close image". */
+  closeLabel?: string;
   /** Keeps the title for screen readers only, e.g. when a scene picker shows it. */
   hideTitle?: boolean;
   controls?: ReactNode;
@@ -70,8 +74,8 @@ function MapPanel({
         <button
           type="button"
           className="ghost icon-button"
-          aria-label="Close map"
-          title="Close map (Esc)"
+          aria-label={closeLabel}
+          title={`${closeLabel} (Esc)`}
           onClick={onClose}
         >
           <CloseIcon />

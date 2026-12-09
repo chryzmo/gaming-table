@@ -138,7 +138,7 @@ func (h *Handler) serve(w http.ResponseWriter, r *http.Request) {
 	defer func() { _ = conn.CloseNow() }()
 	conn.SetReadLimit(MaxMessageBytes)
 
-	c := newClient(campaignID, id.role, id.guestID, id.displayName)
+	c := newClient(campaignID, id.role, id.dmID, id.guestID, id.displayName)
 	if err := h.hub.join(c); err != nil {
 		_ = conn.Close(websocket.StatusTryAgainLater, err.Error())
 		return
@@ -246,6 +246,9 @@ func (h *Handler) handle(ctx context.Context, c *client, typ websocket.MessageTy
 			return fail("invalid_message", "visibility must be null or {x, y, width, height} in map pixels")
 		}
 	}
+	if (cmd.AssetID != "") != (cmd.Type == CmdPresent) {
+		return fail("invalid_message", "assetId is required by present and not allowed otherwise")
+	}
 	isMove := cmd.Type == CmdMoveToken
 	if (cmd.TokenID != "") != isMove || (cmd.X != nil) != isMove || (cmd.Y != nil) != isMove {
 		return fail("invalid_message", "tokenId, x and y are required by moveToken and not allowed otherwise")
@@ -274,7 +277,7 @@ func (h *Handler) handle(ctx context.Context, c *client, typ websocket.MessageTy
 			h.logger.Error("move token", "error", err)
 			return fail("internal", "internal server error")
 		}
-	case CmdStartSession, CmdEndSession, CmdShareScene, CmdStopSharing, CmdSetVisibility:
+	case CmdStartSession, CmdEndSession, CmdShareScene, CmdStopSharing, CmdSetVisibility, CmdPresent, CmdStopPresenting:
 		if c.role != RoleDM {
 			return fail("forbidden", "only the game master can do that")
 		}
@@ -295,6 +298,16 @@ func (h *Handler) handle(ctx context.Context, c *client, typ websocket.MessageTy
 			h.hub.end(c.campaignID)
 		case CmdStopSharing:
 			h.hub.stopSharing(c.campaignID)
+		case CmdStopPresenting:
+			h.hub.stopPresenting(c.campaignID)
+		case CmdPresent:
+			switch err := h.hub.present(ctx, c, cmd.AssetID); {
+			case errors.Is(err, errNoSuchAsset):
+				return fail("not_found", "image not found")
+			case err != nil:
+				h.logger.Error("present image", "error", err)
+				return fail("internal", "internal server error")
+			}
 		case CmdSetVisibility:
 			switch err := h.hub.setVisibility(ctx, c.campaignID, cmd.SceneID, visibility); {
 			case errors.Is(err, errNoSuchScene):

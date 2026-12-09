@@ -2,9 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router';
 import { fetchGuestSession, type GuestSession } from './api.ts';
 import { SharedMapPanel } from './BattleMap.tsx';
+import { PresentationPanel } from './Presentation.tsx';
 import { LazyCallPanel as CallPanel } from './LazyCallPanel.tsx';
 import { DeviceCheck } from './DeviceCheck.tsx';
-import { MapIcon, PeopleIcon } from './icons.tsx';
+import { ImageIcon, MapIcon, PeopleIcon } from './icons.tsx';
 import { useLiveSession } from './live.ts';
 import { Popover } from './Popover.tsx';
 import { LiveStatus, TableLayout } from './TableLayout.tsx';
@@ -88,6 +89,15 @@ function LiveGuestView({ session }: { session: GuestSession }) {
     setMapOpen(scene !== null);
   }
   const mapButtonRef = useRef<HTMLButtonElement>(null);
+  // A presented image opens over the map the same way (D46).
+  const presentation = state?.presentation ?? null;
+  const [prevPresented, setPrevPresented] = useState<string | null>(null);
+  const [imageOpen, setImageOpen] = useState(false);
+  if ((presentation?.assetId ?? null) !== prevPresented) {
+    setPrevPresented(presentation?.assetId ?? null);
+    setImageOpen(presentation !== null);
+  }
+  const imageButtonRef = useRef<HTMLButtonElement>(null);
 
   if (status === 'removed' || status === 'deleted' || status === 'not-allowed') {
     return (
@@ -126,6 +136,22 @@ function LiveGuestView({ session }: { session: GuestSession }) {
         }
         actions={
           <>
+            {presentation && (
+              <button
+                ref={imageButtonRef}
+                type="button"
+                className="secondary map-button"
+                aria-pressed={imageOpen}
+                data-unseen={!imageOpen}
+                aria-label={imageOpen ? 'Image' : 'Image (shown by your game master)'}
+                onClick={() => {
+                  setImageOpen(!imageOpen);
+                }}
+              >
+                <ImageIcon />
+                Image
+              </button>
+            )}
             {scene && (
               <button
                 ref={mapButtonRef}
@@ -200,7 +226,16 @@ function LiveGuestView({ session }: { session: GuestSession }) {
               setLeft(true);
             }}
             stage={
-              scene && mapOpen ? (
+              presentation && imageOpen ? (
+                <PresentationPanel
+                  campaignId={campaignId}
+                  presentation={presentation}
+                  onClose={() => {
+                    setImageOpen(false);
+                    requestAnimationFrame(() => imageButtonRef.current?.focus());
+                  }}
+                />
+              ) : scene && mapOpen ? (
                 <SharedMapPanel
                   campaignId={campaignId}
                   scene={scene}

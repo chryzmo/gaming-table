@@ -37,23 +37,26 @@ Every message is a single UTF-8 JSON text frame.
 |---|---|---|
 | `getSnapshot` | anyone | Sends a fresh snapshot. Use it after suspecting a gap. |
 | `startSession` | DM | Makes the session live and admits everyone waiting (D19). Idempotent. |
-| `endSession` | DM | Ends the session; guests return to the waiting room, and sharing stops. Idempotent. |
+| `endSession` | DM | Ends the session; guests return to the waiting room, and sharing and presenting stop. Idempotent. |
 | `shareScene` | DM | Shows one of the campaign's scenes to everyone (`sceneId` required). Replaces any shared scene. Guests see it once admitted. |
 | `stopSharing` | DM | Stops showing the shared scene. Idempotent. |
 | `moveToken` | anyone admitted | Moves a token of the shared scene to (`x`, `y`), its new centre in map pixels. Guests may move only tokens they can see, and only to a centre inside the visibility window. Send the final position once a drag ends, not intermediate ones. |
 | `setVisibility` | DM | Sets the visibility window of the shared scene (`sceneId` must name it): a rectangle in map pixels, or `null` to reveal the whole map. Stored with the scene. |
+| `present` | DM | Shows everyone an image from the DM's library (`assetId` required), over the shared scene. Replaces any presented image. Not stored: it ends with `stopPresenting`, the session, or the image's deletion from the library. |
+| `stopPresenting` | DM | Ends the presentation; the shared scene, if any, shows again. Idempotent. |
 
 ```json
 { "type": "shareScene", "requestId": "r2", "sceneId": "…" }
 { "type": "moveToken", "requestId": "r3", "tokenId": "…", "x": 812.5, "y": 440 }
 { "type": "setVisibility", "requestId": "r4", "sceneId": "…",
   "visibility": { "x": 600, "y": 200, "width": 900, "height": 700 } }
+{ "type": "present", "requestId": "r5", "assetId": "…" }
 ```
 
 `requestId` is required: 1–64 characters of `A-Z a-z 0-9 _ -`. `sceneId` is
 required by `shareScene` and `setVisibility`, `visibility` by `setVisibility`,
-and `tokenId`, `x` and `y` by `moveToken`; each is refused on every other
-command. Unknown fields are rejected.
+`assetId` by `present`, and `tokenId`, `x` and `y` by `moveToken`; each is
+refused on every other command. Unknown fields are rejected.
 
 **Visibility window.** A rectangle `{x, y, width, height}` in map pixels,
 with (`x`, `y`) its top-left corner: at least 1 pixel each way and within the
@@ -106,7 +109,8 @@ received on the same connection.
           "art": "goblin", "x": 812.5, "y": 440, "size": 120, "hidden": false
         }
       ]
-    }
+    },
+    "presentation": { "assetId": "…", "width": 1200, "height": 1600 }
   }
 }
 ```
@@ -129,8 +133,14 @@ The `state` fields:
   hidden tokens or tokens outside the visibility window**, not even their IDs,
   and may fetch only the images of tokens they receive.
   The DM receives every token, with `hidden`.
-- A guest who is not admitted gets `participants: []`, `dmConnected: null` and
-  `scene: null`. Waiting guests learn nothing about the campaign beyond their
+- `presentation` is the image the DM presents, or `null`: its `assetId` and
+  size in pixels, not its library name. Clients show it over the shared scene;
+  each person may close it on their own screen. A guest may fetch it from
+  `/api/campaigns/{id}/assets/{assetId}/file` only while it is presented in the
+  live session. Older clients may treat a missing `presentation` as `null`; the
+  protocol version did not change.
+- A guest who is not admitted gets `participants: []`, `dmConnected: null`,
+  `scene: null` and `presentation: null`. Waiting guests learn nothing about the campaign beyond their
   own status.
 
 **`result`:** `{ "type": "result", "requestId": "r1" }`. The command succeeded.
@@ -144,7 +154,7 @@ Any resulting snapshot is sent before the result.
 | `invalid_message` | Not a single JSON object, unknown fields, or an invalid `requestId` |
 | `unknown_type` | Unknown command type |
 | `forbidden` | The role may not perform this command |
-| `not_found` | The scene is not one of this campaign's (for `setVisibility`: not the shared scene), or the token is not on the shared scene or not visible to the sender |
+| `not_found` | The scene is not one of this campaign's (for `setVisibility`: not the shared scene), the token is not on the shared scene or not visible to the sender, or (for `present`) the image is not in the DM's library |
 | `invalid_position` | The token's centre would be off the map, or (for guests) outside the visibility window |
 | `invalid_visibility` | The window is not at least 1 pixel each way within the map |
 | `unauthorized` | Authorization no longer holds; the connection then closes with 4003 |

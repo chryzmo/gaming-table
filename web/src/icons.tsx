@@ -81,6 +81,15 @@ export function MapIcon() {
   );
 }
 
+export function ImageIcon() {
+  return (
+    <Icon size={18}>
+      <path d="M4 5h16v14H4zM4 16l5-5 4 4 2-2 5 5" />
+      <circle cx="15.5" cy="9" r="1.5" />
+    </Icon>
+  );
+}
+
 export function CloseIcon() {
   return (
     <Icon size={20}>
