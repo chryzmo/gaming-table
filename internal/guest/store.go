@@ -48,6 +48,7 @@ func NormalizeDisplayName(s string) (string, error) {
 
 // Invitation describes a campaign's shared invitation, never its secret.
 type Invitation struct {
+	ID        *string    `json:"id"`
 	Active    bool       `json:"active"`
 	CreatedAt *time.Time `json:"createdAt"`
 }
@@ -110,8 +111,9 @@ func (s *Store) Invitation(ctx context.Context, dmID, campaignID string) (Invita
 	if err := requireOwner(ctx, s.db, dmID, campaignID); err != nil {
 		return Invitation{}, err
 	}
+	var id string
 	var created int64
-	err := s.db.QueryRowContext(ctx, `SELECT created_at FROM invitations WHERE campaign_id = ? AND revoked_at IS NULL`, campaignID).Scan(&created)
+	err := s.db.QueryRowContext(ctx, `SELECT id, created_at FROM invitations WHERE campaign_id = ? AND revoked_at IS NULL`, campaignID).Scan(&id, &created)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Invitation{}, nil
 	}
@@ -119,12 +121,13 @@ func (s *Store) Invitation(ctx context.Context, dmID, campaignID string) (Invita
 		return Invitation{}, fmt.Errorf("get invitation: %w", err)
 	}
 	t := time.UnixMilli(created).UTC()
-	return Invitation{Active: true, CreatedAt: &t}, nil
+	return Invitation{ID: &id, Active: true, CreatedAt: &t}, nil
 }
 
 // CreateInvitation creates a new invitation for the campaign, revoking any
 // active one, and returns its secret. The secret cannot be retrieved later.
 func (s *Store) CreateInvitation(ctx context.Context, dmID, campaignID string) (string, Invitation, error) {
+	id := token.NewID()
 	secret := token.NewSecret()
 	now := s.now()
 	err := s.inTx(ctx, func(tx *sql.Tx) error {
@@ -136,7 +139,7 @@ func (s *Store) CreateInvitation(ctx context.Context, dmID, campaignID string) (
 			return err
 		}
 		_, err := tx.ExecContext(ctx, `INSERT INTO invitations (id, campaign_id, secret_hash, created_at) VALUES (?, ?, ?, ?)`,
-			token.NewID(), campaignID, token.Hash(secret), now.UnixMilli())
+			id, campaignID, token.Hash(secret), now.UnixMilli())
 		return err
 	})
 	if err != nil {
@@ -146,7 +149,7 @@ func (s *Store) CreateInvitation(ctx context.Context, dmID, campaignID string) (
 		return "", Invitation{}, fmt.Errorf("create invitation: %w", err)
 	}
 	t := time.UnixMilli(now.UnixMilli()).UTC()
-	return secret, Invitation{Active: true, CreatedAt: &t}, nil
+	return secret, Invitation{ID: &id, Active: true, CreatedAt: &t}, nil
 }
 
 // RevokeInvitation revokes the campaign's active invitation, if any. Guests

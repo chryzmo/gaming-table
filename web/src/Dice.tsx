@@ -269,13 +269,21 @@ export function DiceTray({
           {newestFirst.map((r) => {
             const who = audienceLabel(r, you);
             return (
-              <li key={r.id} className="roll" aria-label={describeRoll(r, you)}>
+              <li
+                key={r.id}
+                className="roll"
+                data-mine={isMine(r, you)}
+                aria-label={describeRoll(r, you)}
+              >
                 <div className="roll-head">
                   <span className="roll-who">{rollerName(r, you)}</span>
                   {who && <span className="roll-audience">{who}</span>}
                 </div>
                 <div className="roll-body">
-                  <span className="roll-total">{r.total}</span>
+                  <span className="roll-total">
+                    <DiceIcon />
+                    {r.total}
+                  </span>
                   <span className="roll-detail">
                     <span className="roll-expression">{r.expression}</span>
                     <Breakdown roll={r} />
@@ -385,7 +393,12 @@ export function useDiceTray(
     ),
     notice: (
       <div role="status" className="roll-notice-region">
-        {notice && <p className="roll-notice">{describeRoll(notice, state.you)}</p>}
+        {notice && (
+          <p className="roll-notice">
+            <DiceIcon />
+            {describeRoll(notice, state.you)}
+          </p>
+        )}
       </div>
     ),
   };

@@ -167,6 +167,7 @@ export const maxCampaignNameChars = 80;
 
 /** State of a campaign's shared invitation; the secret is never returned again. */
 export interface InvitationState {
+  id: string | null;
   active: boolean;
   createdAt: string | null;
 }
@@ -175,9 +176,11 @@ function parseInvitationState(value: unknown): InvitationState {
   if (
     isRecord(value) &&
     typeof value.active === 'boolean' &&
+    (value.id === null || typeof value.id === 'string') &&
+    value.active === (value.id !== null) &&
     (value.createdAt === null || typeof value.createdAt === 'string')
   ) {
-    return { active: value.active, createdAt: value.createdAt };
+    return { id: value.id, active: value.active, createdAt: value.createdAt };
   }
   throw new ApiError(0, 'invalid_response', 'unexpected response from server');
 }

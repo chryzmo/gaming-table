@@ -13,6 +13,7 @@ import {
   signOut as apiSignOut,
   type DMAccount,
 } from './api.ts';
+import { clearInvitations } from './invitationCache.ts';
 
 type SessionState =
   | { status: 'loading' }
@@ -36,7 +37,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     let cancelled = false;
     fetchCurrentDM().then(
       (dm) => {
-        if (!cancelled) setState(dm ? { status: 'signed-in', dm } : { status: 'signed-out' });
+        if (cancelled) return;
+        if (!dm) clearInvitations();
+        setState(dm ? { status: 'signed-in', dm } : { status: 'signed-out' });
       },
       () => {
         if (!cancelled) setState({ status: 'error' });
@@ -54,6 +57,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async () => {
     await apiSignOut();
+    clearInvitations();
     setState({ status: 'signed-out' });
   }, []);
 

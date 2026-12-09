@@ -31,6 +31,7 @@ interface UploadItem {
 const kindLabel: Record<AssetKind, string> = { map: 'Map', token: 'Token', image: 'Image' };
 const kindPlural: Record<AssetKind, string> = { map: 'Maps', token: 'Tokens', image: 'Images' };
 const accepted = ['image/png', 'image/jpeg', 'image/webp'];
+const pdfType = 'application/pdf';
 
 export function formatBytes(n: number): string {
   if (n >= 1 << 30) return `${(n / (1 << 30)).toFixed(1)} GB`;
@@ -51,16 +52,20 @@ function scenesLabel(n: number): string {
 }
 
 /** The scenes using an image, each opening it for preparation. */
-function UseList({ uses }: { uses: AssetUse[] }) {
+function UseList({ uses, linkScenes }: { uses: AssetUse[]; linkScenes: boolean }) {
   return (
     <ul className="use-list">
       {uses.map((u) => (
         <li key={u.sceneId}>
-          <Link
-            to={`/campaigns/${encodeURIComponent(u.campaignId)}/scenes?scene=${encodeURIComponent(u.sceneId)}`}
-          >
-            {u.sceneName}
-          </Link>{' '}
+          {linkScenes ? (
+            <Link
+              to={`/campaigns/${encodeURIComponent(u.campaignId)}/scenes?scene=${encodeURIComponent(u.sceneId)}`}
+            >
+              {u.sceneName}
+            </Link>
+          ) : (
+            u.sceneName
+          )}{' '}
           <span className="hint">
             in {u.campaignName} · {usageLabel(u)}
           </span>
@@ -88,6 +93,10 @@ function uploadError(err: unknown, lib: AssetLibrary): string {
     switch (err.code) {
       case 'unsupported_image':
         return 'Only PNG, JPEG and WebP images can be uploaded.';
+      case 'invalid_pdf':
+        return 'Could not import the first page. Use a readable, unlocked PDF or export it as an image.';
+      case 'pdf_image_too_large':
+        return `The converted map exceeds ${formatBytes(lib.maxUploadBytes)}. Export a smaller image and try again.`;
       case 'invalid_image':
         return 'This file is damaged or isn’t really an image.';
       case 'image_too_large':
@@ -106,7 +115,7 @@ function uploadError(err: unknown, lib: AssetLibrary): string {
 }
 
 /** The DM's image library: maps, tokens and images for any campaign. */
-export function LibraryPage() {
+export function LibraryPage({ atTable = false }: { atTable?: boolean }) {
   const [state, setState] = useState<LoadState>({ status: 'loading' });
   const [filter, setFilter] = useState<AssetKind | 'all'>('all');
   const [uploadKind, setUploadKind] = useState<AssetKind>('map');
@@ -114,6 +123,8 @@ export function LibraryPage() {
   const [dragging, setDragging] = useState(false);
   const nextKey = useRef(0);
   const inputId = useId();
+  const headingId = useId();
+  const uploading = useRef(false);
 
   const reload = () =>
     listAssets().then(
@@ -130,33 +141,54 @@ export function LibraryPage() {
   }, []);
 
   async function uploadFiles(files: File[]) {
-    if (state.status !== 'ready') return;
-    const lib = state.lib;
-    for (const file of files) {
-      const key = nextKey.current++;
-      let error: string | null = null;
-      if (!accepted.includes(file.type)) {
-        error = 'Only PNG, JPEG and WebP images can be uploaded.';
-      } else if (file.size > lib.maxUploadBytes) {
-        error = `Files can be at most ${formatBytes(lib.maxUploadBytes)}.`;
-      }
-      if (error) {
-        setUploads((u) => [...u, { key, name: file.name, status: 'failed', error }]);
-        continue;
-      }
-      setUploads((u) => [...u, { key, name: file.name, status: 'uploading' }]);
-      try {
-        await uploadAsset(file, uploadKind);
-        setUploads((u) => u.filter((x) => x.key !== key));
-      } catch (err) {
-        setUploads((u) =>
-          u.map((x) =>
-            x.key === key ? { ...x, status: 'failed', error: uploadError(err, lib) } : x,
-          ),
-        );
-      }
+    if (state.status !== 'ready' || uploading.current) return;
+    uploading.current = true;
+    try {
+      for (const file of files) await uploadFile(file, state.lib);
+      await reload();
+    } finally {
+      uploading.current = false;
     }
-    await reload();
+  }
+
+  async function uploadFile(file: File, lib: AssetLibrary) {
+    const key = nextKey.current++;
+    let error: string | null = null;
+    const pdf = file.type === pdfType || (file.type === '' && /\.pdf$/i.test(file.name));
+    if (pdf && uploadKind !== 'map') {
+      error = 'PDFs can only be uploaded as maps.';
+    } else if (!pdf && !accepted.includes(file.type)) {
+      error = 'Only PNG, JPEG and WebP images can be uploaded.';
+    } else if (file.size > lib.maxUploadBytes) {
+      error = `Files can be at most ${formatBytes(lib.maxUploadBytes)}.`;
+    }
+    if (error) {
+      setUploads((u) => [...u, { key, name: file.name, status: 'failed', error }]);
+      return;
+    }
+    setUploads((u) => [...u, { key, name: file.name, status: 'uploading' }]);
+    try {
+      let image = file;
+      if (pdf) {
+        try {
+          const { rasterizePdfMap } = await import('./pdfMap.ts');
+          image = await rasterizePdfMap(file, lib.maxDimension);
+        } catch {
+          throw new ApiError(0, 'invalid_pdf', 'Could not import PDF');
+        }
+        if (image.size > lib.maxUploadBytes) {
+          throw new ApiError(0, 'pdf_image_too_large', 'Converted map is too large');
+        }
+      }
+      await uploadAsset(image, uploadKind);
+      setUploads((u) => u.filter((x) => x.key !== key));
+    } catch (err) {
+      setUploads((u) =>
+        u.map((x) =>
+          x.key === key ? { ...x, status: 'failed', error: uploadError(err, lib) } : x,
+        ),
+      );
+    }
   }
 
   const onDrop = (e: DragEvent) => {
@@ -168,18 +200,30 @@ export function LibraryPage() {
   if (state.status === 'loading') return <p aria-busy="true">Loading your library…</p>;
   if (state.status === 'error') {
     return (
-      <p role="alert" className="error">
-        Could not load your library. Reload the page to try again.
-      </p>
+      <div className="stack-tight">
+        <p role="alert" className="error">
+          Could not load your library.
+        </p>
+        <button
+          type="button"
+          className="secondary"
+          onClick={() => {
+            setState({ status: 'loading' });
+            void reload();
+          }}
+        >
+          Try again
+        </button>
+      </div>
     );
   }
   const { lib } = state;
   const shown = filter === 'all' ? lib.assets : lib.assets.filter((a) => a.kind === filter);
 
   return (
-    <section aria-labelledby="library-heading" className="stack">
+    <section aria-labelledby={headingId} className="stack">
       <div className="stack-tight">
-        <h1 id="library-heading">Library</h1>
+        {atTable ? <h2 id={headingId}>Library</h2> : <h1 id={headingId}>Library</h1>}
         <p className="hint">
           Maps, tokens and images for any of your campaigns. {formatBytes(lib.usage.bytes)} of{' '}
           {formatBytes(lib.usage.quotaBytes)} used.
@@ -199,18 +243,20 @@ export function LibraryPage() {
         onDrop={onDrop}
       >
         <p>
-          Drop images here, or{' '}
+          Drop {uploadKind === 'map' ? 'images or PDFs' : 'images'} here, or{' '}
           <label htmlFor={inputId} className="link-label">
             choose files
           </label>
           . PNG, JPEG or WebP, up to {formatBytes(lib.maxUploadBytes)} and {lib.maxDimension}×
           {lib.maxDimension} pixels. Location and camera details are removed.
+          {uploadKind === 'map' && ' For PDF maps, only the first page is imported as an image.'}
         </p>
         <input
           id={inputId}
           className="visually-hidden"
           type="file"
-          accept={accepted.join(',')}
+          accept={(uploadKind === 'map' ? [...accepted, pdfType, '.pdf'] : accepted).join(',')}
+          disabled={uploads.some((u) => u.status === 'uploading')}
           multiple
           aria-label="Upload images"
           onChange={(e) => {
@@ -290,7 +336,7 @@ export function LibraryPage() {
       ) : (
         <ul className="asset-grid" aria-label="Images">
           {shown.map((a) => (
-            <AssetCard key={a.id} asset={a} onChanged={() => void reload()} />
+            <AssetCard key={a.id} asset={a} linkScenes={!atTable} onChanged={() => void reload()} />
           ))}
         </ul>
       )}
@@ -298,7 +344,15 @@ export function LibraryPage() {
   );
 }
 
-function AssetCard({ asset, onChanged }: { asset: Asset; onChanged: () => void }) {
+function AssetCard({
+  asset,
+  onChanged,
+  linkScenes,
+}: {
+  asset: Asset;
+  onChanged: () => void;
+  linkScenes: boolean;
+}) {
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(asset.name);
   const [kind, setKind] = useState<AssetKind>(asset.kind);
@@ -395,7 +449,7 @@ function AssetCard({ asset, onChanged }: { asset: Asset; onChanged: () => void }
             ) : (
               <details className="asset-uses">
                 <summary>Used in {scenesLabel(asset.uses.length)}</summary>
-                <UseList uses={asset.uses} />
+                <UseList uses={asset.uses} linkScenes={linkScenes} />
               </details>
             )}
           </div>
@@ -446,7 +500,7 @@ function AssetCard({ asset, onChanged }: { asset: Asset; onChanged: () => void }
           }}
         >
           <p>{inUseAdvice(asset.uses)}</p>
-          <UseList uses={asset.uses} />
+          <UseList uses={asset.uses} linkScenes={linkScenes} />
         </ConfirmDialog>
       )}
       {confirmingDelete && asset.uses.length === 0 && (

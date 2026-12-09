@@ -143,25 +143,34 @@ describe('campaign invitation and players', () => {
     vi.restoreAllMocks();
   });
 
-  it('creates a link, shows it once, and revokes it', async () => {
+  it('creates a link, remembers it on a remount, and revokes it', async () => {
+    const inactive = { id: null, active: false, createdAt: null };
+    const active = { id: 'invite-1', active: true, createdAt: '2026-12-07T00:00:00Z' };
+    let invitation: typeof active | typeof inactive = inactive;
     mockServer({
       'GET /api/auth/session': signedIn,
       'GET /api/campaigns/c1': campaign,
-      'GET /api/campaigns/c1/invitation': () => Response.json({ active: false, createdAt: null }),
-      'POST /api/campaigns/c1/invitation': () =>
-        Response.json(
-          { secret, invitation: { active: true, createdAt: '2026-12-07T00:00:00Z' } },
-          { status: 201 },
-        ),
-      'DELETE /api/campaigns/c1/invitation': () => new Response(null, { status: 204 }),
+      'GET /api/campaigns/c1/invitation': () => Response.json(invitation),
+      'POST /api/campaigns/c1/invitation': () => {
+        invitation = active;
+        return Response.json({ secret, invitation }, { status: 201 });
+      },
+      'DELETE /api/campaigns/c1/invitation': () => {
+        invitation = inactive;
+        return new Response(null, { status: 204 });
+      },
       'GET /api/campaigns/c1/guests': () => Response.json({ guests: [] }),
     });
     const user = userEvent.setup();
-    renderAt('/campaigns/c1');
+    const view = renderAt('/campaigns/c1');
     await user.click(await screen.findByRole('button', { name: 'Create invitation link' }));
     const link = await screen.findByLabelText('Share this link with your players');
     expect(link).toHaveValue(`${window.location.origin}/join#${secret}`);
-    expect(screen.getByText(/can’t be shown again/)).toBeInTheDocument();
+    view.unmount();
+    renderAt('/campaigns/c1');
+    expect(await screen.findByLabelText('Share this link with your players')).toHaveValue(
+      `${window.location.origin}/join#${secret}`,
+    );
 
     await user.click(screen.getByRole('button', { name: 'Revoke link' }));
     const dialog = screen.getByRole('alertdialog', { name: 'Revoke the invitation link?' });
@@ -175,7 +184,7 @@ describe('campaign invitation and players', () => {
       'GET /api/auth/session': signedIn,
       'GET /api/campaigns/c1': campaign,
       'GET /api/campaigns/c1/invitation': () =>
-        Response.json({ active: true, createdAt: '2026-12-07T00:00:00Z' }),
+        Response.json({ id: 'invite-1', active: true, createdAt: '2026-12-07T00:00:00Z' }),
       'GET /api/campaigns/c1/guests': () => Response.json({ guests: [grog] }),
       'DELETE /api/campaigns/c1/guests/g1': () => new Response(null, { status: 204 }),
     });

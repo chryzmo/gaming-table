@@ -110,7 +110,10 @@ const markAudio = (page: Page) =>
 
 const pause = (page: Page) => page.waitForTimeout(1500);
 
-test('presenting an image and changing views never interrupts audio', async ({ page, browser }) => {
+test('presenting an image and opening the library never interrupts audio', async ({
+  page,
+  browser,
+}) => {
   test.setTimeout(150_000);
   await instrumentWebRTC(page);
   await signIn(page, e2eDM);
@@ -184,6 +187,15 @@ test('presenting an image and changing views never interrupts audio', async ({ p
     await startAudioMonitor(grog);
     await startAudioMonitor(page);
     await pause(grog);
+
+    // The Library is private to the DM, and both sides stay in the call.
+    const library = page.getByRole('button', { name: 'Library' });
+    await library.click();
+    await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible();
+    await expect(grog.getByRole('heading', { name: 'Library' })).toHaveCount(0);
+    await pause(grog);
+    await library.click();
+    await expect(page.getByRole('heading', { name: 'Library' })).toHaveCount(0);
 
     // Tabletop: the DM shows the map.
     await page.getByRole('button', { name: 'Map', exact: true }).click();

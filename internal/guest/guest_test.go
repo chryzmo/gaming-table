@@ -290,10 +290,21 @@ func TestRevocationBlocksNewJoinsButKeepsExistingGuests(t *testing.T) {
 func TestNewInvitationReplacesOld(t *testing.T) {
 	f := newFixture(t)
 	c := f.newCampaign("Campaign")
-	old := f.invite(c.ID)
-	fresh := f.invite(c.ID)
+	path := "/api/campaigns/" + c.ID + "/invitation"
+	oldLink := decode[CreateInvitationResponse](t, f.req("POST", path, "", "", f.aliceC))
+	freshLink := decode[CreateInvitationResponse](t, f.req("POST", path, "", "", f.aliceC))
+	old, fresh := oldLink.Secret, freshLink.Secret
 	if old == fresh {
 		t.Fatal("secrets must differ")
+	}
+	status := f.req("GET", path, "", "", f.aliceC)
+	if strings.Contains(status.Body.String(), fresh) || strings.Contains(status.Body.String(), old) {
+		t.Fatal("invitation status disclosed a secret")
+	}
+	id := decode[Invitation](t, status).ID
+	oldID, freshID := oldLink.Invitation.ID, freshLink.Invitation.ID
+	if id == nil || oldID == nil || freshID == nil || *id != *freshID || *id == *oldID {
+		t.Fatal("invitation status must identify only the replacement link")
 	}
 	if rec := f.guestReq(browser{}, "POST", "/api/join", joinBody(old, "Late")); rec.Code != 404 {
 		t.Fatalf("old link still admits newcomers: %d", rec.Code)

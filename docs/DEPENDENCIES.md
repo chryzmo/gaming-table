@@ -28,6 +28,7 @@ removing a direct dependency. Lockfiles (`go.sum`,
 | └ `webrtc-adapter` | BSD-3-Clause | Browser WebRTC compatibility |
 | └ `events`, `jose`, `loglevel`, `machina`, `sdp`, `sdp-transform`, `typed-emitter` | MIT | LiveKit client internals |
 | └ `tslib` | 0BSD | TypeScript runtime helpers |
+| `pdfjs-dist` (Mozilla PDF.js) | Apache-2.0 | Browser-only rasterization of PDF maps; loaded on demand with its worker. License served from `/licenses/pdfjs-Apache-2.0.txt`; optional Node canvas binaries are not shipped. |
 | `gcr.io/distroless/static-debian13` | Apache-2.0 plus Debian package licenses | Runtime base image |
 | `livekit/livekit-server` v1.13.11 (separate container) | Apache-2.0 | WebRTC media server (SFU) and TURN |
 | `caddy` 2.11.9 (separate container, remote install only) | Apache-2.0 | HTTPS with automatic Let's Encrypt certificates; reverse proxy |

@@ -275,7 +275,8 @@ describe('DM live session panel', () => {
           createdAt: '2026-12-07T00:00:00Z',
           updatedAt: '2026-12-07T00:00:00Z',
         }),
-      'GET /api/campaigns/c1/invitation': () => Response.json({ active: false, createdAt: null }),
+      'GET /api/campaigns/c1/invitation': () =>
+        Response.json({ id: null, active: false, createdAt: null }),
       'GET /api/campaigns/c1/guests': () => Response.json({ guests: [grog] }),
     });
   });
@@ -412,6 +413,10 @@ describe('battle map', () => {
     expect(screen.queryByRole('region', { name: 'Old Mill' })).not.toBeInTheDocument();
     const reopen = screen.getByRole('button', { name: 'Map (shown by your game master)' });
     expect(reopen).toHaveAttribute('data-unseen', 'true');
+    // Closing restores focus on the next animation frame.
+    await waitFor(() => {
+      expect(reopen).toHaveFocus();
+    });
     await user.click(reopen);
     expect(screen.getByRole('region', { name: 'Old Mill' })).toBeVisible();
 
