@@ -1,6 +1,7 @@
 import { connect, createServer, type Socket } from 'node:net';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import {
+  distinctAddress,
   e2eDM,
   goToTable,
   makePNG,
@@ -185,6 +186,7 @@ test('network interruptions: a player and the DM recover the table and the call'
 
     await gp.goto(link.pathname + link.hash);
     await gp.getByLabel('Your display name').fill('Grog');
+    await distinctAddress(gp);
     await gp.getByRole('button', { name: 'Join the table' }).click();
     await expect(gp.getByRole('button', { name: 'Wolf', exact: true })).toBeVisible();
     await expectCall(page, gp, 'Grog');

@@ -1,5 +1,6 @@
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test';
 import {
+  distinctAddress,
   e2eDM,
   forceRelay,
   goToTable,
@@ -45,6 +46,7 @@ async function guestJoins(browser: Browser, link: string, displayName: string, c
   await instrumentWebRTC(page);
   await page.goto(link);
   await page.getByLabel('Your display name').fill(displayName);
+  await distinctAddress(page);
   await page.getByRole('button', { name: 'Join the table' }).click();
   await expect(page.getByRole('heading', { name: 'Waiting room' })).toBeVisible();
   if (!camera) await page.getByLabel('Turn my camera on').uncheck();

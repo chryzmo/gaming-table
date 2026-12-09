@@ -1,5 +1,13 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { e2eDM, e2eOtherDM, goToTable, mediaE2E, signIn, uniqueName } from './fixtures.ts';
+import {
+  distinctAddress,
+  e2eDM,
+  e2eOtherDM,
+  goToTable,
+  mediaE2E,
+  signIn,
+  uniqueName,
+} from './fixtures.ts';
 
 // M1 acceptance (docs/ROADMAP.md): guest onboarding, isolation and
 // revocation, demonstrated across separate browser profiles. With LiveKit
@@ -19,6 +27,7 @@ async function guestJoins(browser: Browser, link: string, displayName: string) {
   const page = await context.newPage();
   await page.goto(link);
   await page.getByLabel('Your display name').fill(displayName);
+  await distinctAddress(page);
   await page.getByRole('button', { name: 'Join the table' }).click();
   await expect(page.getByRole('heading', { name: 'Waiting room' })).toBeVisible();
   return { context, page };
