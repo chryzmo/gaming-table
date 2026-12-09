@@ -602,6 +602,70 @@ paths:
           $ref: '#/components/responses/CrossOrigin'
         '404':
           $ref: '#/components/responses/NotFound'
+  /api/campaigns/{id}/scenes/{sceneId}/visibility:
+    parameters:
+      - $ref: '#/components/parameters/CampaignID'
+      - name: sceneId
+        in: path
+        required: true
+        schema:
+          type: string
+    put:
+      operationId: setSceneVisibility
+      summary: Limit what players see of the map to a rectangle
+      description: |
+        Players see only this part of the map, and receive only tokens whose
+        centre is inside it (edges included); they cannot move a token out
+        of it. Stored with the scene; if the scene is shared, everyone's
+        state updates at once. This conceals rather than protects: players
+        receive the whole map image.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Rect'
+      responses:
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Scene'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/CrossOrigin'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          description: |
+            Not a rectangle of at least 1 pixel each way within the map
+            (`invalid_visibility`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    delete:
+      operationId: revealWholeMap
+      summary: Show players the whole map
+      responses:
+        '200':
+          description: Updated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Scene'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/CrossOrigin'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /api/campaigns/{id}/scenes/{sceneId}/tokens:
     parameters:
       - $ref: '#/components/parameters/CampaignID'
@@ -1233,9 +1297,27 @@ components:
           type: integer
         height:
           type: integer
+    Rect:
+      type: object
+      required: [x, y, width, height]
+      additionalProperties: false
+      description: A rectangle in map pixels; (`x`, `y`) is its top-left corner.
+      properties:
+        x:
+          type: number
+          minimum: 0
+        y:
+          type: number
+          minimum: 0
+        width:
+          type: number
+          minimum: 1
+        height:
+          type: number
+          minimum: 1
     Scene:
       type: object
-      required: [id, name, map, createdAt, updatedAt]
+      required: [id, name, map, visibility, createdAt, updatedAt]
       additionalProperties: false
       properties:
         id:
@@ -1245,6 +1327,11 @@ components:
           type: string
         map:
           $ref: '#/components/schemas/SceneMap'
+        visibility:
+          description: The part of the map players see, or null when the whole map is revealed.
+          oneOf:
+            - $ref: '#/components/schemas/Rect'
+            - type: 'null'
         createdAt:
           type: string
           format: date-time

@@ -32,8 +32,8 @@ func (h *Handler) OnDeleted(fn func(campaignID, sceneID string)) {
 	h.onDeleted = append(h.onDeleted, fn)
 }
 
-// OnChanged registers fn to run after a scene or its tokens change (rename;
-// token added, edited or removed), e.g. to update a shared scene. Call before
+// OnChanged registers fn to run after a scene or its tokens change (rename,
+// visibility; token added, edited or removed), e.g. to update a shared scene. Call before
 // serving.
 func (h *Handler) OnChanged(fn func(campaignID, sceneID string)) {
 	h.onChanged = append(h.onChanged, fn)
@@ -55,6 +55,8 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	route("POST /api/campaigns/{id}/scenes", h.create)
 	route("PATCH /api/campaigns/{id}/scenes/{sceneId}", h.rename)
 	route("DELETE /api/campaigns/{id}/scenes/{sceneId}", h.delete)
+	route("PUT /api/campaigns/{id}/scenes/{sceneId}/visibility", h.setVisibility)
+	route("DELETE /api/campaigns/{id}/scenes/{sceneId}/visibility", h.revealAll)
 	route("GET /api/campaigns/{id}/scenes/{sceneId}/tokens", h.listTokens)
 	route("POST /api/campaigns/{id}/scenes/{sceneId}/tokens", h.createToken)
 	route("PATCH /api/campaigns/{id}/scenes/{sceneId}/tokens/{tokenId}", h.updateToken)
@@ -200,6 +202,32 @@ func (h *Handler) rename(w http.ResponseWriter, r *http.Request, dm auth.Account
 	httpapi.WriteJSON(w, http.StatusOK, sc)
 }
 
+// setVisibility limits what players see of the scene's map to a rectangle
+// (body: Rect).
+func (h *Handler) setVisibility(w http.ResponseWriter, r *http.Request, dm auth.Account) {
+	var req Rect
+	if !httpapi.DecodeJSON(w, r, &req) {
+		return
+	}
+	h.visibility(w, r, dm, &req)
+}
+
+// revealAll shows players the whole map.
+func (h *Handler) revealAll(w http.ResponseWriter, r *http.Request, dm auth.Account) {
+	h.visibility(w, r, dm, nil)
+}
+
+func (h *Handler) visibility(w http.ResponseWriter, r *http.Request, dm auth.Account, v *Rect) {
+	campaignID := r.PathValue("id")
+	sc, err := h.store.SetVisibility(r.Context(), dm.ID, campaignID, r.PathValue("sceneId"), v)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	h.changed(campaignID, sc.ID)
+	httpapi.WriteJSON(w, http.StatusOK, sc)
+}
+
 func (h *Handler) delete(w http.ResponseWriter, r *http.Request, dm auth.Account) {
 	campaignID, id := r.PathValue("id"), r.PathValue("sceneId")
 	if err := h.store.Delete(r.Context(), dm.ID, campaignID, id); err != nil {
@@ -227,6 +255,8 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 		httpapi.WriteError(w, http.StatusUnprocessableEntity, "invalid_color", err.Error())
 	case errors.Is(err, ErrInvalidArt), errors.Is(err, ErrArtAndImage):
 		httpapi.WriteError(w, http.StatusUnprocessableEntity, "invalid_art", err.Error())
+	case errors.Is(err, ErrInvalidVisibility):
+		httpapi.WriteError(w, http.StatusUnprocessableEntity, "invalid_visibility", err.Error())
 	case errors.Is(err, ErrInvalidPlacement):
 		httpapi.WriteError(w, http.StatusUnprocessableEntity, "invalid_placement", err.Error())
 	case errors.Is(err, ErrLimitReached), errors.Is(err, ErrTooManyTokens):

@@ -1,4 +1,4 @@
-# Application WebSocket protocol (version 2)
+# Application WebSocket protocol (version 3)
 
 Live session state travels over one WebSocket per browser tab:
 
@@ -40,27 +40,41 @@ Every message is a single UTF-8 JSON text frame.
 | `endSession` | DM | Ends the session; guests return to the waiting room, and sharing stops. Idempotent. |
 | `shareScene` | DM | Shows one of the campaign's scenes to everyone (`sceneId` required). Replaces any shared scene. Guests see it once admitted. |
 | `stopSharing` | DM | Stops showing the shared scene. Idempotent. |
-| `moveToken` | anyone admitted | Moves a token of the shared scene to (`x`, `y`), its new centre in map pixels. Guests may move only visible tokens. Send the final position once a drag ends, not intermediate ones. |
+| `moveToken` | anyone admitted | Moves a token of the shared scene to (`x`, `y`), its new centre in map pixels. Guests may move only tokens they can see, and only to a centre inside the visibility window. Send the final position once a drag ends, not intermediate ones. |
+| `setVisibility` | DM | Sets the visibility window of the shared scene (`sceneId` must name it): a rectangle in map pixels, or `null` to reveal the whole map. Stored with the scene. |
 
 ```json
 { "type": "shareScene", "requestId": "r2", "sceneId": "…" }
 { "type": "moveToken", "requestId": "r3", "tokenId": "…", "x": 812.5, "y": 440 }
+{ "type": "setVisibility", "requestId": "r4", "sceneId": "…",
+  "visibility": { "x": 600, "y": 200, "width": 900, "height": 700 } }
 ```
 
 `requestId` is required: 1–64 characters of `A-Z a-z 0-9 _ -`. `sceneId` is
-required by `shareScene`, and `tokenId`, `x` and `y` by `moveToken`; each is
-refused on every other command. Unknown fields are rejected.
+required by `shareScene` and `setVisibility`, `visibility` by `setVisibility`,
+and `tokenId`, `x` and `y` by `moveToken`; each is refused on every other
+command. Unknown fields are rejected.
 
-**Moves.** The server checks the token is on the shared scene (and visible,
-for guests) and that the centre is on the map (`0 ≤ x ≤ width`,
-`0 ≤ y ≤ height`, edges included). It stores the position, then sends
+**Visibility window.** A rectangle `{x, y, width, height}` in map pixels,
+with (`x`, `y`) its top-left corner: at least 1 pixel each way and within the
+map. Guests receive only tokens that are not hidden and whose centre is inside
+it, edges included, and may fetch only those tokens' images. A token the DM
+moves out of the window, or that the window stops covering, disappears from
+guests' state. The window conceals rather than protects: guests receive the
+whole map image (ARCHITECTURE).
+
+**Moves.** The server checks the token is on the shared scene (and that a
+guest can see it), that the centre is on the map (`0 ≤ x ≤ width`,
+`0 ≤ y ≤ height`, edges included), and for guests that it stays inside the
+visibility window. It stores the position, then sends
 everyone a snapshot, then the result. Moves are applied in the order they
 arrive, so the last accepted move wins. A client shows its own drag at once
 and keeps that local position until the result or error arrives; the
 snapshot then holds the authoritative position.
 
 Scenes and tokens are created, edited and deleted over REST
-(`/api/campaigns/{id}/scenes`, `…/scenes/{sceneId}/tokens`), by the DM only.
+(`/api/campaigns/{id}/scenes`, `…/scenes/{sceneId}/tokens`,
+`…/scenes/{sceneId}/visibility`), by the DM only.
 Editing the shared scene or its tokens updates everyone's snapshot; deleting
 the scene stops sharing it.
 
@@ -74,7 +88,7 @@ received on the same connection.
 ```json
 {
   "type": "snapshot",
-  "protocol": 1,
+  "protocol": 3,
   "rev": 7,
   "state": {
     "you": { "role": "guest", "guestId": "…", "displayName": "Grog", "admitted": true },
@@ -85,6 +99,7 @@ received on the same connection.
       "id": "…",
       "name": "The Old Mill",
       "map": { "assetId": "…", "width": 4096, "height": 3072 },
+      "visibility": { "x": 600, "y": 200, "width": 900, "height": 700 },
       "tokens": [
         {
           "id": "…", "label": "Goblin", "color": "green", "assetId": null,
@@ -103,12 +118,16 @@ The `state` fields:
   are the image's pixels, which are also the map's coordinates. Everyone
   fetches the image from `/api/campaigns/{id}/assets/{assetId}/file`; a guest
   may fetch it only while it is shared in the live session.
+- `scene.visibility` is the visibility window, or `null` when the whole map is
+  revealed. Clients show guests only that part of the map; a client that cannot
+  read it must not fall back to showing the whole map.
 - `scene.tokens` are in drawing order (later on top). `x` and `y` are a
   token's centre and `size` its diameter, in map pixels; `assetId` is an image
   shown instead of the coloured disc, or `null`; `art` is a starter silhouette
   drawn on the disc (`/tokens/{art}.svg`), or `null`, and never set together
-  with `assetId`. Clients treat an unknown `art` as none. **Guests never receive hidden
-  tokens**, not even their IDs, and may fetch only visible tokens' images.
+  with `assetId`. Clients treat an unknown `art` as none. **Guests never receive
+  hidden tokens or tokens outside the visibility window**, not even their IDs,
+  and may fetch only the images of tokens they receive.
   The DM receives every token, with `hidden`.
 - A guest who is not admitted gets `participants: []`, `dmConnected: null` and
   `scene: null`. Waiting guests learn nothing about the campaign beyond their
@@ -125,8 +144,9 @@ Any resulting snapshot is sent before the result.
 | `invalid_message` | Not a single JSON object, unknown fields, or an invalid `requestId` |
 | `unknown_type` | Unknown command type |
 | `forbidden` | The role may not perform this command |
-| `not_found` | The scene is not one of this campaign's, or the token is not on the shared scene or not visible to the sender |
-| `invalid_position` | The token's centre would be off the map |
+| `not_found` | The scene is not one of this campaign's (for `setVisibility`: not the shared scene), or the token is not on the shared scene or not visible to the sender |
+| `invalid_position` | The token's centre would be off the map, or (for guests) outside the visibility window |
+| `invalid_visibility` | The window is not at least 1 pixel each way within the map |
 | `unauthorized` | Authorization no longer holds; the connection then closes with 4003 |
 | `internal` | Server error |
 

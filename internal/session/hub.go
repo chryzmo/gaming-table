@@ -33,6 +33,9 @@ var (
 	// errNoSuchToken: not on the shared scene, or not visible to the sender.
 	errNoSuchToken = errors.New("token not found")
 	errBadPosition = errors.New("position is not on the map")
+	// errNoSuchScene: the scene named is not the shared one.
+	errNoSuchScene   = errors.New("scene not shared")
+	errBadVisibility = errors.New("visibility window not within the map")
 )
 
 // SceneSource is the part of the scene store the hub needs.
@@ -40,6 +43,7 @@ type SceneSource interface {
 	Get(ctx context.Context, campaignID, id string) (tabletop.Scene, error)
 	Tokens(ctx context.Context, sceneID string) ([]tabletop.Token, error)
 	MoveToken(ctx context.Context, sceneID, id string, x, y float64) error
+	StoreVisibility(ctx context.Context, sceneID string, v *tabletop.Rect) error
 }
 
 // client is one WebSocket connection.
@@ -99,6 +103,13 @@ type room struct {
 }
 
 func (r *room) clearScene() { r.scene, r.tokens = nil, nil }
+
+// guestCanSee reports whether guests may know about a token of the shared
+// scene: it is not hidden and its centre is inside the visibility window.
+// Snapshots, image access and moves all apply this one rule.
+func (r *room) guestCanSee(t tabletop.Token) bool {
+	return !t.Hidden && (r.scene.Visibility == nil || r.scene.Visibility.Contains(t.X, t.Y))
+}
 
 // MediaRooms is the part of the LiveKit client the hub needs.
 type MediaRooms interface {
@@ -343,10 +354,14 @@ func (h *Hub) moveToken(ctx context.Context, c *client, tokenID string, x, y flo
 		return errNoSuchToken
 	}
 	i := slices.IndexFunc(r.tokens, func(t tabletop.Token) bool { return t.ID == tokenID })
-	if i < 0 || (c.role == RoleGuest && r.tokens[i].Hidden) {
+	if i < 0 || (c.role == RoleGuest && !r.guestCanSee(r.tokens[i])) {
 		return errNoSuchToken
 	}
 	if !tabletop.ValidPlacement(x, y, r.tokens[i].Size, r.scene.Map.Width, r.scene.Map.Height) {
+		return errBadPosition
+	}
+	// Guests cannot move a token out of what they are shown (PRODUCT).
+	if c.role == RoleGuest && r.scene.Visibility != nil && !r.scene.Visibility.Contains(x, y) {
 		return errBadPosition
 	}
 	// Persisted before anyone is told (ARCHITECTURE).
@@ -356,6 +371,29 @@ func (h *Hub) moveToken(ctx context.Context, c *client, tokenID string, x, y flo
 		return err
 	}
 	r.tokens[i].X, r.tokens[i].Y = x, y
+	h.changed(r)
+	return nil
+}
+
+// setVisibility changes the visibility window of the shared scene, which the
+// DM names so that a stale command cannot change a scene shared since; nil
+// reveals the whole map. Persisted before anyone is told.
+func (h *Hub) setVisibility(ctx context.Context, campaignID, sceneID string, v *tabletop.Rect) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	r := h.rooms[campaignID]
+	if r == nil || r.scene == nil || r.scene.ID != sceneID || h.scenes == nil {
+		return errNoSuchScene
+	}
+	if v != nil && !tabletop.ValidVisibility(*v, r.scene.Map.Width, r.scene.Map.Height) {
+		return errBadVisibility
+	}
+	if err := h.scenes.StoreVisibility(ctx, sceneID, v); errors.Is(err, tabletop.ErrNotFound) {
+		return errNoSuchScene
+	} else if err != nil {
+		return err
+	}
+	r.scene.Visibility = v
 	h.changed(r)
 	return nil
 }
@@ -400,8 +438,8 @@ func (h *Hub) SceneUpdated(campaignID, sceneID string) {
 }
 
 // GuestAsset reports whether guests of the campaign may fetch an image: the
-// shared scene's map, or the image of one of its visible tokens, while the
-// session is live. It returns the DM who owns the image.
+// shared scene's map, or the image of a token they can see (not hidden,
+// inside the visibility window), while the session is live. It returns the DM who owns the image.
 func (h *Hub) GuestAsset(campaignID, assetID string) (dmID string, ok bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -413,7 +451,7 @@ func (h *Hub) GuestAsset(campaignID, assetID string) (dmID string, ok bool) {
 		return r.scene.DMID, true
 	}
 	for _, t := range r.tokens {
-		if !t.Hidden && t.AssetID != nil && *t.AssetID == assetID {
+		if r.guestCanSee(t) && t.AssetID != nil && *t.AssetID == assetID {
 			return r.scene.DMID, true
 		}
 	}
@@ -535,14 +573,18 @@ func (r *room) snapshotFor(c *client) []byte {
 		})
 		st.DMConnected = &dm
 		if r.scene != nil {
-			// Hidden tokens never reach guests, not even their IDs.
+			// Tokens guests cannot see (hidden, or outside the visibility
+			// window) never reach them, not even their IDs.
 			tokens := make([]tabletop.Token, 0, len(r.tokens))
 			for _, t := range r.tokens {
-				if c.role == RoleDM || !t.Hidden {
+				if c.role == RoleDM || r.guestCanSee(t) {
 					tokens = append(tokens, t)
 				}
 			}
-			st.Scene = &SharedScene{ID: r.scene.ID, Name: r.scene.Name, Map: r.scene.Map, Tokens: tokens}
+			st.Scene = &SharedScene{
+				ID: r.scene.ID, Name: r.scene.Name, Map: r.scene.Map,
+				Visibility: r.scene.Visibility, Tokens: tokens,
+			}
 		}
 	}
 	b, err := json.Marshal(SnapshotMessage{Type: MsgSnapshot, Protocol: ProtocolVersion, Rev: r.rev, State: st})

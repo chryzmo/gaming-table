@@ -1,8 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { isRecord, parseSceneMap, parseToken, type Scene, type Token } from './api.ts';
+import {
+  isRecord,
+  parseSceneMap,
+  parseToken,
+  parseVisibility,
+  type Scene,
+  type Token,
+} from './api.ts';
 
 /** Application WebSocket protocol version this client understands. */
-export const protocolVersion = 2;
+export const protocolVersion = 3;
 
 /** Close codes after which the client must not reconnect (see internal/session). */
 export const closeRemoved = 4001;
@@ -95,12 +102,15 @@ export function parseSnapshot(v: unknown): { rev: number; state: LiveState } | n
       return null;
     }
     const map = parseSceneMap(scene.map);
+    // Required in protocol 3: never fall back to showing the whole map.
+    const visibility = parseVisibility(scene.visibility);
     const tokens = scene.tokens.map(parseToken);
-    if (!map || tokens.some((t) => t === null)) return null;
+    if (!map || visibility === undefined || tokens.some((t) => t === null)) return null;
     sharedScene = {
       id: scene.id,
       name: scene.name,
       map,
+      visibility,
       tokens: tokens.filter((t): t is Token => t !== null),
     };
   }

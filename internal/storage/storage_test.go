@@ -228,3 +228,39 @@ func TestTokenArtExcludesImage(t *testing.T) {
 		}
 	}
 }
+
+// Migration 0008: the visibility window's four columns are all set or all
+// NULL, with a positive size.
+func TestSceneVisibilityColumns(t *testing.T) {
+	db, err := Open(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	tx, err := db.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(`PRAGMA defer_foreign_keys = ON`); err != nil {
+		t.Fatal(err)
+	}
+	for id, c := range map[string]struct {
+		x, y, w, h any
+		ok         bool
+	}{
+		"none":     {nil, nil, nil, nil, true},
+		"window":   {0, 0, 10, 10, true},
+		"partial":  {0, 0, 10, nil, false},
+		"no x":     {nil, 0, 10, 10, false},
+		"zero":     {0, 0, 0, 10, false},
+		"negative": {-1, 0, 10, 10, false},
+	} {
+		_, err := tx.Exec(`INSERT INTO scenes (id, campaign_id, asset_id, name, created_at, updated_at,
+			visible_x, visible_y, visible_width, visible_height) VALUES (?, 'c', 'a', 'n', 0, 0, ?, ?, ?, ?)`,
+			id, c.x, c.y, c.w, c.h)
+		if (err == nil) != c.ok {
+			t.Errorf("%s: err = %v, want ok = %v", id, err, c.ok)
+		}
+	}
+}

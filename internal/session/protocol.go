@@ -8,6 +8,7 @@
 package session
 
 import (
+	"encoding/json"
 	"time"
 
 	"github.com/coder/websocket"
@@ -16,7 +17,10 @@ import (
 )
 
 // ProtocolVersion is sent in every snapshot; bump it on incompatible changes.
-const ProtocolVersion = 2
+//
+// Version 3 adds the visibility window: a version 2 client would ignore it
+// and show players the whole map, so it must reload instead.
+const ProtocolVersion = 3
 
 // Command types sent by clients.
 const (
@@ -26,6 +30,8 @@ const (
 	CmdShareScene   = "shareScene"
 	CmdStopSharing  = "stopSharing"
 	CmdMoveToken    = "moveToken"
+	// CmdSetVisibility changes the shared scene's visibility window (DM).
+	CmdSetVisibility = "setVisibility"
 )
 
 // Command is a client message. RequestID (1-64 characters of [A-Za-z0-9_-])
@@ -33,8 +39,12 @@ const (
 type Command struct {
 	Type      string `json:"type"`
 	RequestID string `json:"requestId"`
-	// SceneID is required by shareScene and not allowed otherwise.
+	// SceneID is required by shareScene and setVisibility and not allowed
+	// otherwise.
 	SceneID string `json:"sceneId,omitempty"`
+	// Visibility is required by setVisibility and not allowed otherwise: a
+	// rectangle in map pixels, or null to reveal the whole map.
+	Visibility json.RawMessage `json:"visibility,omitempty"`
 	// TokenID, X and Y are required by moveToken and not allowed otherwise.
 	// X and Y are the token's new centre in map pixels.
 	TokenID string   `json:"tokenId,omitempty"`
@@ -78,7 +88,10 @@ type SharedScene struct {
 	ID   string       `json:"id"`
 	Name string       `json:"name"`
 	Map  tabletop.Map `json:"map"`
-	// Tokens in drawing order; guests receive only visible ones.
+	// Visibility is the part of the map players see, or null for all of it.
+	// It conceals; it does not protect: everyone receives the whole image.
+	Visibility *tabletop.Rect `json:"visibility"`
+	// Tokens in drawing order; guests receive only those they can see.
 	Tokens []tabletop.Token `json:"tokens"`
 }
 

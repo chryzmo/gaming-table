@@ -64,7 +64,7 @@ function snapshot(state: Partial<LiveState> & { you: LiveState['you'] }) {
   rev++;
   return {
     type: 'snapshot',
-    protocol: 2,
+    protocol: 3,
     rev,
     state: {
       session: { live: false, startedAt: null },
@@ -124,14 +124,31 @@ describe('parseSnapshot', () => {
     const good = snapshot({ you: guestYou(false) });
     expect(parseSnapshot(good)?.state.you.displayName).toBe('Grog');
     expect(parseSnapshot({ ...good, protocol: 1 })).toBeNull();
+    // Version 2 clients would ignore the visibility window.
+    expect(parseSnapshot({ ...good, protocol: 2 })).toBeNull();
     const scene = {
       id: 's1',
       name: 'Mill',
       map: { assetId: 'a1', width: 300, height: 200 },
+      visibility: null,
       tokens: [],
     };
     expect(parseSnapshot({ ...good, state: { ...good.state, scene } })?.state.scene).toEqual(scene);
-    for (const bad of [{}, { ...scene, map: { assetId: 'a1', width: 0, height: 200 } }, 'x']) {
+    const windowed = { ...scene, visibility: { x: 10, y: 20, width: 100, height: 50 } };
+    expect(
+      parseSnapshot({ ...good, state: { ...good.state, scene: windowed } })?.state.scene,
+    ).toEqual(windowed);
+    // A missing or malformed window is an invalid snapshot, never "whole map".
+    const noWindow = { id: scene.id, name: scene.name, map: scene.map, tokens: [] };
+    for (const bad of [
+      {},
+      { ...scene, map: { assetId: 'a1', width: 0, height: 200 } },
+      'x',
+      noWindow,
+      { ...scene, visibility: 'all' },
+      { ...scene, visibility: { x: 0, y: 0, width: 0, height: 10 } },
+      { ...scene, visibility: { x: 0, y: 0, width: 10 } },
+    ]) {
       expect(parseSnapshot({ ...good, state: { ...good.state, scene: bad } })).toBeNull();
     }
     expect(parseSnapshot({ ...good, state: { ...good.state, participants: [{}] } })).toBeNull();
@@ -345,6 +362,7 @@ describe('battle map', () => {
     id: 's1',
     name: 'Old Mill',
     map: { assetId: 'a1', width: 300, height: 200 },
+    visibility: null,
     tokens: [] as Token[],
   };
   const liveGuest = (sharedScene: typeof scene | null) =>
