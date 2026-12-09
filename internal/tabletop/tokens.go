@@ -25,9 +25,19 @@ const (
 // Colors a token may have. The client maps each name to its palette.
 var Colors = []string{"red", "orange", "yellow", "green", "teal", "blue", "purple", "gray"}
 
+// Arts are the starter silhouettes bundled with the application, served as
+// /tokens/<name>.svg by the frontend (web/public/tokens). Keep in sync with
+// those files and with tokenArts in web/src/api.ts; tests check both.
+var Arts = []string{
+	"archer", "beast", "cleric", "dragon", "fighter", "ghost",
+	"giant", "goblin", "rogue", "spellcaster", "spider", "undead",
+}
+
 // Errors about tokens.
 var (
 	ErrTokenNotFound    = errors.New("token not found")
+	ErrInvalidArt       = errors.New("unknown starter art")
+	ErrArtAndImage      = errors.New("a token shows starter art or an image, not both")
 	ErrInvalidLabel     = fmt.Errorf("token label must be 1-%d characters without control characters", MaxLabelChars)
 	ErrInvalidColor     = errors.New("unknown token color")
 	ErrInvalidPlacement = errors.New("token must be on the map, at least 4 pixels and at most the map's size")
@@ -43,17 +53,22 @@ type Token struct {
 	// AssetID is an image in the DM's library shown instead of the coloured
 	// disc, or nil.
 	AssetID *string `json:"assetId"`
-	X       float64 `json:"x"`
-	Y       float64 `json:"y"`
-	Size    float64 `json:"size"`
-	Hidden  bool    `json:"hidden"`
+	// Art is one of Arts, drawn on the coloured disc, or nil. A token never
+	// has both Art and AssetID.
+	Art    *string `json:"art"`
+	X      float64 `json:"x"`
+	Y      float64 `json:"y"`
+	Size   float64 `json:"size"`
+	Hidden bool    `json:"hidden"`
 }
 
-// NewToken is a token to add. Hidden defaults to false.
+// NewToken is a token to add. Hidden defaults to false; AssetID and Art are
+// optional and exclusive.
 type NewToken struct {
 	Label   string
 	Color   string
 	AssetID string
+	Art     string
 	X, Y    float64
 	Size    float64
 	Hidden  bool
@@ -91,16 +106,19 @@ func ValidPlacement(x, y, size float64, w, h int) bool {
 		size >= MinTokenSize && size <= float64(max(w, h))
 }
 
-const tokenColumns = `id, label, color, asset_id, x, y, size, hidden` //nolint:gosec // SQL column list (game tokens), not a credential
+const tokenColumns = `id, label, color, asset_id, art, x, y, size, hidden` //nolint:gosec // SQL column list (game tokens), not a credential
 
 func scanToken(row interface{ Scan(...any) error }) (Token, error) {
 	var t Token
-	var asset sql.NullString
-	if err := row.Scan(&t.ID, &t.Label, &t.Color, &asset, &t.X, &t.Y, &t.Size, &t.Hidden); err != nil {
+	var asset, art sql.NullString
+	if err := row.Scan(&t.ID, &t.Label, &t.Color, &asset, &art, &t.X, &t.Y, &t.Size, &t.Hidden); err != nil {
 		return Token{}, err
 	}
 	if asset.Valid {
 		t.AssetID = &asset.String
+	}
+	if art.Valid {
+		t.Art = &art.String
 	}
 	return t, nil
 }
@@ -155,7 +173,7 @@ func (s *Store) ListTokens(ctx context.Context, dmID, campaignID, sceneID string
 }
 
 // CreateToken adds a token to a scene in one of dmID's campaigns. An image,
-// if given, must be in dmID's library.
+// if given, must be in dmID's library; starter art must be one of Arts.
 func (s *Store) CreateToken(ctx context.Context, dmID, campaignID, sceneID string, n NewToken) (Token, error) {
 	label, err := NormalizeLabel(n.Label)
 	if err != nil {
@@ -163,6 +181,16 @@ func (s *Store) CreateToken(ctx context.Context, dmID, campaignID, sceneID strin
 	}
 	if !slices.Contains(Colors, n.Color) {
 		return Token{}, ErrInvalidColor
+	}
+	var art any
+	if n.Art != "" {
+		if !slices.Contains(Arts, n.Art) {
+			return Token{}, ErrInvalidArt
+		}
+		if n.AssetID != "" {
+			return Token{}, ErrArtAndImage
+		}
+		art = n.Art
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -200,9 +228,9 @@ func (s *Store) CreateToken(ctx context.Context, dmID, campaignID, sceneID strin
 	}
 	now := s.now().UnixMilli()
 	t, err := scanToken(tx.QueryRowContext(ctx, `INSERT INTO tokens
-		(id, scene_id, asset_id, label, color, x, y, size, hidden, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING `+tokenColumns,
-		token.NewID(), sceneID, asset, label, n.Color, n.X, n.Y, n.Size, n.Hidden, now, now))
+		(id, scene_id, asset_id, art, label, color, x, y, size, hidden, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING `+tokenColumns,
+		token.NewID(), sceneID, asset, art, label, n.Color, n.X, n.Y, n.Size, n.Hidden, now, now))
 	if err != nil {
 		return Token{}, fmt.Errorf("create token: %w", err)
 	}

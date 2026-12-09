@@ -479,6 +479,7 @@ describe('battle map', () => {
       label: 'Dire Wolf',
       color: 'gray' as const,
       assetId: null,
+      art: null,
       x: 100,
       y: 50,
       size: 20,
@@ -584,5 +585,76 @@ describe('battle map', () => {
       await screen.findByRole('button', { name: 'Goblin (hidden from players)' }),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Reveal to players' })).toBeVisible();
+  });
+  it('lets the DM add a token with starter art', async () => {
+    const mill = { ...scene, tokens: undefined };
+    let tokens: unknown[] = [];
+    const fetchSpy = mockServer({
+      'GET /api/auth/session': () => Response.json({ dm: { id: 'dm1', username: 'alice' } }),
+      'GET /api/campaigns/c1': () =>
+        Response.json({
+          ...ref,
+          createdAt: '2026-12-07T00:00:00Z',
+          updatedAt: '2026-12-07T00:00:00Z',
+        }),
+      'GET /api/campaigns/c1/scenes': () => Response.json({ scenes: [mill] }),
+      'GET /api/campaigns/c1/scenes/s1/tokens': () => Response.json({ tokens }),
+      // An empty library: starter art is offered anyway.
+      'GET /api/assets': () =>
+        Response.json({
+          assets: [],
+          usage: { bytes: 0, quotaBytes: 1 << 30, count: 0, maxCount: 2000 },
+          maxUploadBytes: 20 << 20,
+          maxDimension: 8192,
+        }),
+      'POST /api/campaigns/c1/scenes/s1/tokens': () => {
+        tokens = [
+          {
+            id: 't1',
+            label: 'Dragon',
+            color: 'purple',
+            assetId: null,
+            art: 'dragon',
+            x: 150,
+            y: 100,
+            size: 10,
+            hidden: false,
+          },
+        ];
+        return Response.json(tokens[0], { status: 201 });
+      },
+    });
+    const user = userEvent.setup();
+    renderAt('/campaigns/c1/table');
+    await waitFor(() => {
+      expect(FakeSocket.instances).toHaveLength(1);
+    });
+    latest().open();
+    latest().receive(snapshot({ you: { role: 'dm', admitted: true }, dmConnected: true }));
+    await user.click(await screen.findByRole('button', { name: 'Map' }));
+    await user.click(await screen.findByRole('button', { name: 'Add token' }));
+    const dialog = screen.getByRole('dialog', { name: 'Add token' });
+    await user.click(within(dialog).getByRole('radio', { name: 'Purple' }));
+    const art = within(dialog).getByRole('list', { name: 'Starter art (optional)' });
+    await user.click(within(art).getByRole('button', { name: 'Dragon' }));
+    // The token is named after the art unless the DM typed a name.
+    expect(within(dialog).getByLabelText('Name')).toHaveValue('Dragon');
+    expect(within(art).getByRole('button', { name: 'Dragon' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await user.click(within(dialog).getByRole('button', { name: 'Add token' }));
+
+    const post = fetchSpy.mock.calls.find(([, init]) => init?.method === 'POST');
+    expect(JSON.parse(post?.[1]?.body as string)).toMatchObject({
+      label: 'Dragon',
+      color: 'purple',
+      art: 'dragon',
+    });
+    const token = await screen.findByRole('button', { name: 'Dragon', pressed: true });
+    // The silhouette replaces the initials.
+    expect(token).not.toHaveTextContent('D');
+    // (jsdom ignores mask-image; the browser tests check the drawing.)
+    expect(token.querySelector('[data-art="dragon"]')).toBeInTheDocument();
   });
 });

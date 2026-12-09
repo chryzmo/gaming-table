@@ -548,6 +548,28 @@ No grid, rotation or ownership (PRODUCT).
   so, for the DM); arrow keys move a focused token (Shift for larger steps),
   Enter selects it for the DM's tools.
 
+**D44. Starter tokens: in-project silhouettes, CC0 (2026-12-08).** Decided by
+the maintainer: the bundled token art is twelve generic silhouettes drawn in
+this project (fighter, spellcaster, archer, rogue, cleric, beast, dragon,
+undead, goblin, giant, ghost, spider), released under CC0 1.0 rather than the
+application's AGPL-3.0-only, so anyone may reuse them. Existing CC0 packs were
+considered; drawing our own avoids any provenance question.
+- **Files.** One-colour SVGs in `web/public/tokens/`, served as static files
+  at `/tokens/<name>.svg`. They are the same for everyone and reveal nothing,
+  so they need no authorization. Tests keep them inert (no scripts, links or
+  external references) and keep the server's list (`tabletop.Arts`) and the
+  client's (`tokenArts`) equal to the files.
+- **Storage.** A token has an optional `art` name (migration 0007) beside the
+  optional library image; the two are exclusive, and both are fixed when the
+  token is created. The server accepts only names from its list.
+- **Drawing.** The silhouette masks a pale fill on the token's coloured disc,
+  so the colour still tells tokens apart. The add-token dialog offers the art
+  first, previewed in the chosen colour, and names the token after it unless
+  the DM typed a name.
+- **Hidden tokens** are filtered as before, art included.
+- **Protocol.** `art` is a new field in the token object, so the protocol
+  version stays 2; clients treat a missing or unknown `art` as none.
+
 ## Notes for future managed hosting
 
 Recorded 2026-12-08 at the maintainer's request; not scheduled. ARCHITECTURE

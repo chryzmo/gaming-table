@@ -308,3 +308,66 @@ func TestTokensInTheLiveSession(t *testing.T) {
 		t.Fatalf("move after stop: %v", r)
 	}
 }
+
+func TestStarterArtTokens(t *testing.T) {
+	e := newEnv(t)
+	alice := e.signIn("alice")
+	cid := e.createCampaign(alice, "Mine")
+	mapID := e.upload(alice, "Map", 400, 300)
+	sid := e.createScene(alice, cid, mapID, "Map")
+	base := "/api/campaigns/" + cid + "/scenes/" + sid + "/tokens"
+
+	dragon := e.createToken(alice, cid, sid, `{"label":"Dragon","color":"purple","x":100,"y":100,"size":40,"art":"dragon"}`)
+	ghost := e.createToken(alice, cid, sid, `{"label":"Ghost","color":"gray","x":50,"y":50,"size":40,"art":"ghost","hidden":true}`)
+	plain := e.createToken(alice, cid, sid, `{"label":"Plain","color":"red","x":10,"y":10,"size":40,"art":""}`)
+
+	_, b, _ := e.call("GET", base, alice, "")
+	var list struct{ Tokens []tabletop.Token }
+	_ = json.Unmarshal(b, &list)
+	if len(list.Tokens) != 3 || list.Tokens[0].Art == nil || *list.Tokens[0].Art != "dragon" ||
+		list.Tokens[0].AssetID != nil || list.Tokens[2].Art != nil {
+		t.Fatalf("list: %s", b)
+	}
+	if !strings.Contains(string(b), `"art":null`) {
+		t.Fatalf("tokens without art must say so explicitly: %s", b)
+	}
+
+	for _, body := range []string{
+		`{"label":"x","color":"red","x":1,"y":1,"size":10,"art":"dragons"}`,
+		`{"label":"x","color":"red","x":1,"y":1,"size":10,"art":"Dragon"}`,
+		`{"label":"x","color":"red","x":1,"y":1,"size":10,"art":"../favicon"}`,
+		`{"label":"x","color":"red","x":1,"y":1,"size":10,"art":"dragon.svg"}`,
+		// Starter art and an image are exclusive, even the DM's own image.
+		`{"label":"x","color":"red","x":1,"y":1,"size":10,"art":"dragon","assetId":"` + mapID + `"}`,
+	} {
+		if code, b, _ := e.call("POST", base, alice, body); code != 422 || !strings.Contains(string(b), "invalid_art") {
+			t.Fatalf("%s: %d %s", body, code, b)
+		}
+	}
+	// Art is fixed at creation, like the image.
+	if code, b, _ := e.call("PATCH", base+"/"+dragon, alice, `{"art":"ghost"}`); code != 400 {
+		t.Fatalf("patch art: %d %s", code, b)
+	}
+
+	// Players receive the visible tokens' art, and nothing of hidden ones.
+	secret := e.invite(alice, cid)
+	grogCookie, _ := e.join(secret, "Grog")
+	dm := e.mustDial(cid, alice)
+	dm.waitFor("dm", func(State) bool { return true })
+	grog := e.mustDial(cid, grogCookie)
+	grog.waitFor("waiting", func(s State) bool { return !s.You.Admitted })
+	dm.share(sid, "share")
+	dm.command(CmdStartSession, "start")
+	s := grog.waitFor("tokens", func(s State) bool { return s.Scene != nil })
+	if tokenIDs(s) != dragon+","+plain {
+		t.Fatalf("guest tokens: %q (hidden %s)", tokenIDs(s), ghost)
+	}
+	if d := findToken(s, dragon); d.Art == nil || *d.Art != "dragon" {
+		t.Fatalf("guest art: %+v", d)
+	}
+	for _, tk := range s.Scene.Tokens {
+		if tk.Art != nil && *tk.Art == "ghost" {
+			t.Fatal("hidden token's art reached a guest")
+		}
+	}
+}

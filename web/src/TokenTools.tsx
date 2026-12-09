@@ -8,18 +8,20 @@ import {
   listTokens,
   maxTokenLabelChars,
   minTokenSize,
+  tokenArts,
   tokenColors,
   updateToken,
   type Asset,
   type Scene,
   type Token,
+  type TokenArt,
   type TokenChange,
   type TokenColor,
 } from './api.ts';
 import { ConfirmDialog } from './ConfirmDialog.tsx';
 import { FormDialog } from './FormDialog.tsx';
 import { MapView, type MapViewHandle } from './MapView.tsx';
-import { TokenLayer } from './Tokens.tsx';
+import { TokenArtImage, TokenLayer } from './Tokens.tsx';
 
 const colorNames: Record<TokenColor, string> = {
   red: 'Red',
@@ -328,6 +330,7 @@ interface NewTokenChoice {
   label: string;
   color: TokenColor;
   assetId?: string;
+  art?: TokenArt;
   hidden: boolean;
   share: number;
 }
@@ -346,7 +349,16 @@ function AddTokenDialog({
   const [share, setShare] = useState<number>(sizes[1].share);
   const [hidden, setHidden] = useState(false);
   const [images, setImages] = useState<Asset[] | null>(null);
-  const [image, setImage] = useState<Asset | null>(null);
+  // The picture: starter art or a library image, or neither (initials).
+  const [picture, setPicture] = useState<
+    { art: TokenArt; name: string } | { asset: Asset; name: string } | null
+  >(null);
+
+  function pick(next: NonNullable<typeof picture>, same: boolean) {
+    setPicture(same ? null : next);
+    // Name the token after the picture unless the DM typed a name.
+    if (label.trim() === '' || label === picture?.name) setLabel(same ? '' : next.name);
+  }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -369,7 +381,14 @@ function AddTokenDialog({
     setBusy(true);
     setError(null);
     try {
-      await onAdd({ label, color, hidden, share, ...(image ? { assetId: image.id } : {}) });
+      await onAdd({
+        label,
+        color,
+        hidden,
+        share,
+        ...(picture && 'asset' in picture ? { assetId: picture.asset.id } : {}),
+        ...(picture && 'art' in picture ? { art: picture.art } : {}),
+      });
     } catch (err) {
       setError(tokenError(err));
       setBusy(false);
@@ -416,26 +435,57 @@ function AddTokenDialog({
           </label>
         ))}
       </fieldset>
-      {images && images.length > 0 && (
-        <div className="stack-tight">
-          <span id="token-image-label">Picture (optional)</span>
-          <ul className="pick-grid small" aria-labelledby="token-image-label">
-            {images.map((a) => (
-              <li key={a.id}>
+      <div className="stack-tight">
+        <span id="token-art-label">Starter art (optional)</span>
+        <ul className="pick-grid art" aria-labelledby="token-art-label">
+          {tokenArts.map((a) => {
+            const pressed = picture !== null && 'art' in picture && picture.art === a.name;
+            return (
+              <li key={a.name}>
                 <button
                   type="button"
                   className="pick"
-                  aria-pressed={image?.id === a.id}
+                  aria-pressed={pressed}
                   onClick={() => {
-                    setImage(image?.id === a.id ? null : a);
-                    if (label.trim() === '' || label === image?.name) setLabel(a.name);
+                    pick({ art: a.name, name: a.title }, pressed);
                   }}
                 >
-                  <img src={`/api/assets/${encodeURIComponent(a.id)}/file`} alt="" loading="lazy" />
-                  <span>{a.name}</span>
+                  <span className="art-preview" data-color={color}>
+                    <TokenArtImage art={a.name} />
+                  </span>
+                  <span>{a.title}</span>
                 </button>
               </li>
-            ))}
+            );
+          })}
+        </ul>
+      </div>
+      {images && images.length > 0 && (
+        <div className="stack-tight">
+          <span id="token-image-label">Picture from your library (optional)</span>
+          <ul className="pick-grid small" aria-labelledby="token-image-label">
+            {images.map((a) => {
+              const pressed = picture !== null && 'asset' in picture && picture.asset.id === a.id;
+              return (
+                <li key={a.id}>
+                  <button
+                    type="button"
+                    className="pick"
+                    aria-pressed={pressed}
+                    onClick={() => {
+                      pick({ asset: a, name: a.name }, pressed);
+                    }}
+                  >
+                    <img
+                      src={`/api/assets/${encodeURIComponent(a.id)}/file`}
+                      alt=""
+                      loading="lazy"
+                    />
+                    <span>{a.name}</span>
+                  </button>
+                </li>
+              );
+            })}
           </ul>
         </div>
       )}
