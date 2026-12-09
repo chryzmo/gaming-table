@@ -346,6 +346,20 @@ export interface Asset {
   bytes: number;
   createdAt: string;
   updatedAt: string;
+  /** The scenes showing the image, as their map or on tokens. */
+  uses: AssetUse[];
+}
+
+/** One scene that shows an image. */
+export interface AssetUse {
+  campaignId: string;
+  campaignName: string;
+  sceneId: string;
+  sceneName: string;
+  /** The scene's map is this image. */
+  map: boolean;
+  /** How many of the scene's tokens show it. */
+  tokens: number;
 }
 
 export interface AssetLibrary {
@@ -357,6 +371,28 @@ export interface AssetLibrary {
 
 function isAssetKind(v: unknown): v is AssetKind {
   return v === 'map' || v === 'token' || v === 'image';
+}
+
+function parseAssetUse(value: unknown): AssetUse {
+  if (
+    isRecord(value) &&
+    typeof value.campaignId === 'string' &&
+    typeof value.campaignName === 'string' &&
+    typeof value.sceneId === 'string' &&
+    typeof value.sceneName === 'string' &&
+    typeof value.map === 'boolean' &&
+    typeof value.tokens === 'number'
+  ) {
+    return {
+      campaignId: value.campaignId,
+      campaignName: value.campaignName,
+      sceneId: value.sceneId,
+      sceneName: value.sceneName,
+      map: value.map,
+      tokens: value.tokens,
+    };
+  }
+  throw new ApiError(0, 'invalid_response', 'unexpected response from server');
 }
 
 export function parseAsset(value: unknown): Asset {
@@ -382,6 +418,7 @@ export function parseAsset(value: unknown): Asset {
       bytes: value.bytes,
       createdAt: value.createdAt,
       updatedAt: value.updatedAt,
+      uses: Array.isArray(value.uses) ? value.uses.map(parseAssetUse) : [],
     };
   }
   throw new ApiError(0, 'invalid_response', 'unexpected response from server');

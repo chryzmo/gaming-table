@@ -320,11 +320,13 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          description: A scene or token uses the image; remove it first (`asset_in_use`).
+          description: |
+            A scene or token uses the image; remove it first (`asset_in_use`).
+            The message names a scene, and `uses` lists them all.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                $ref: '#/components/schemas/AssetInUse'
   /api/assets/{id}/file:
     parameters:
       - name: id
@@ -1248,7 +1250,7 @@ components:
       description: Groups the library only; any image can be used anywhere.
     Asset:
       type: object
-      required: [id, kind, name, mime, width, height, bytes, createdAt, updatedAt]
+      required: [id, kind, name, mime, width, height, bytes, createdAt, updatedAt, uses]
       additionalProperties: false
       properties:
         id:
@@ -1276,6 +1278,43 @@ components:
         updatedAt:
           type: string
           format: date-time
+        uses:
+          type: array
+          description: |
+            The scenes of the DM's campaigns that show the image, as their map
+            or on tokens, ordered by campaign and scene name. Empty when unused.
+          items:
+            $ref: '#/components/schemas/AssetUse'
+    AssetUse:
+      type: object
+      required: [campaignId, campaignName, sceneId, sceneName, map, tokens]
+      additionalProperties: false
+      properties:
+        campaignId:
+          type: string
+        campaignName:
+          type: string
+        sceneId:
+          type: string
+        sceneName:
+          type: string
+        map:
+          type: boolean
+          description: The scene's map is this image.
+        tokens:
+          type: integer
+          description: How many of the scene's tokens show the image.
+    AssetInUse:
+      description: The error envelope, with the scenes that use the image.
+      allOf:
+        - $ref: '#/components/schemas/Error'
+        - type: object
+          required: [uses]
+          properties:
+            uses:
+              type: array
+              items:
+                $ref: '#/components/schemas/AssetUse'
     AssetUsage:
       type: object
       required: [bytes, quotaBytes, count, maxCount]

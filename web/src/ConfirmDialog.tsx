@@ -3,10 +3,12 @@ import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } fr
 interface ConfirmDialogProps {
   title: string;
   children: ReactNode;
-  confirmLabel: string;
-  busyLabel: string;
+  /** Without `onConfirm` the dialog only informs, with a single close button. */
+  confirmLabel?: string;
+  busyLabel?: string;
   /** Performs the action; a rejection shows `errorMessage` and keeps the dialog open. */
-  onConfirm: () => Promise<void>;
+  onConfirm?: () => Promise<void>;
+  cancelLabel?: string;
   onClose: () => void;
   errorMessage?: string;
   /** Receives focus when the dialog is cancelled. */
@@ -25,6 +27,7 @@ export function ConfirmDialog({
   errorMessage = 'That didn’t work. Try again.',
   returnFocusTo,
   danger = false,
+  cancelLabel = 'Cancel',
 }: ConfirmDialogProps) {
   const titleId = useId();
   const cancelRef = useRef<HTMLButtonElement>(null);
@@ -41,6 +44,7 @@ export function ConfirmDialog({
   }
 
   async function confirm() {
+    if (!onConfirm) return;
     setBusy(true);
     setFailed(false);
     try {
@@ -65,7 +69,7 @@ export function ConfirmDialog({
           }
           if (e.key === 'Tab') {
             const buttons = Array.from(
-              e.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled)'),
+              e.currentTarget.querySelectorAll<HTMLElement>('a[href], button:not(:disabled)'),
             );
             const first = buttons.at(0);
             const last = buttons.at(-1);
@@ -94,16 +98,18 @@ export function ConfirmDialog({
             disabled={busy}
             onClick={cancel}
           >
-            Cancel
+            {cancelLabel}
           </button>
-          <button
-            type="button"
-            className={danger ? 'danger' : undefined}
-            disabled={busy}
-            onClick={() => void confirm()}
-          >
-            {busy ? busyLabel : confirmLabel}
-          </button>
+          {onConfirm && (
+            <button
+              type="button"
+              className={danger ? 'danger' : undefined}
+              disabled={busy}
+              onClick={() => void confirm()}
+            >
+              {busy ? busyLabel : confirmLabel}
+            </button>
+          )}
         </div>
       </div>
     </div>

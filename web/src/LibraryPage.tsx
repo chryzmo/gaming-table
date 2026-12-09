@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type DragEvent, type SubmitEvent } from 'react';
+import { Link } from 'react-router';
 import {
   ApiError,
   assetFileURL,
@@ -10,6 +11,7 @@ import {
   uploadAsset,
   type Asset,
   type AssetKind,
+  type AssetUse,
   type AssetLibrary,
 } from './api.ts';
 import { ConfirmDialog } from './ConfirmDialog.tsx';
@@ -34,6 +36,51 @@ export function formatBytes(n: number): string {
   if (n >= 1 << 30) return `${(n / (1 << 30)).toFixed(1)} GB`;
   if (n >= 1 << 20) return `${(n / (1 << 20)).toFixed(1)} MB`;
   return `${String(Math.max(1, Math.round(n / 1024)))} KB`;
+}
+
+/** How a scene uses an image, e.g. "map, 2 tokens". */
+export function usageLabel(u: AssetUse): string {
+  const parts: string[] = [];
+  if (u.map) parts.push('map');
+  if (u.tokens > 0) parts.push(u.tokens === 1 ? '1 token' : `${String(u.tokens)} tokens`);
+  return parts.join(', ');
+}
+
+function scenesLabel(n: number): string {
+  return n === 1 ? '1 scene' : `${String(n)} scenes`;
+}
+
+/** The scenes using an image, each opening it for preparation. */
+function UseList({ uses }: { uses: AssetUse[] }) {
+  return (
+    <ul className="use-list">
+      {uses.map((u) => (
+        <li key={u.sceneId}>
+          <Link
+            to={`/campaigns/${encodeURIComponent(u.campaignId)}/scenes?scene=${encodeURIComponent(u.sceneId)}`}
+          >
+            {u.sceneName}
+          </Link>{' '}
+          <span className="hint">
+            in {u.campaignName} · {usageLabel(u)}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** What to remove before an image can be deleted. */
+export function inUseAdvice(uses: AssetUse[]): string {
+  const maps = uses.filter((u) => u.map).length;
+  const tokens = uses.some((u) => u.tokens > 0);
+  const what = [
+    tokens ? 'the tokens showing it' : '',
+    maps === 1 ? 'the scene using it as a map' : maps > 1 ? 'the scenes using it as a map' : '',
+  ]
+    .filter(Boolean)
+    .join(' and ');
+  return `It can’t be deleted while ${uses.length === 1 ? 'a scene uses' : 'scenes use'} it. Delete ${what} first.`;
 }
 
 function uploadError(err: unknown, lib: AssetLibrary): string {
@@ -343,6 +390,14 @@ function AssetCard({ asset, onChanged }: { asset: Asset; onChanged: () => void }
             <span className="hint">
               {kindLabel[asset.kind]} · {asset.width}×{asset.height} · {formatBytes(asset.bytes)}
             </span>
+            {asset.uses.length === 0 ? (
+              <span className="hint">Not in any scene</span>
+            ) : (
+              <details className="asset-uses">
+                <summary>Used in {scenesLabel(asset.uses.length)}</summary>
+                <UseList uses={asset.uses} />
+              </details>
+            )}
           </div>
           <Popover
             label={`Options for ${asset.name}`}
@@ -381,7 +436,20 @@ function AssetCard({ asset, onChanged }: { asset: Asset; onChanged: () => void }
           </Popover>
         </div>
       )}
-      {confirmingDelete && (
+      {confirmingDelete && asset.uses.length > 0 && (
+        <ConfirmDialog
+          title={`“${asset.name}” is in use`}
+          cancelLabel="Close"
+          returnFocusTo={menuRef}
+          onClose={() => {
+            setConfirmingDelete(false);
+          }}
+        >
+          <p>{inUseAdvice(asset.uses)}</p>
+          <UseList uses={asset.uses} />
+        </ConfirmDialog>
+      )}
+      {confirmingDelete && asset.uses.length === 0 && (
         <ConfirmDialog
           title={`Delete “${asset.name}”?`}
           confirmLabel="Delete image"
@@ -397,7 +465,9 @@ function AssetCard({ asset, onChanged }: { asset: Asset; onChanged: () => void }
               await deleteAsset(asset.id);
             } catch (err) {
               if (err instanceof ApiError && err.code === 'asset_in_use') {
-                setDeleteError('A scene uses this image. Delete the scene first.');
+                // A scene started using it meanwhile: reloading lists it.
+                setDeleteError('A scene now uses this image.');
+                onChanged();
                 throw err;
               }
               setDeleteError('Could not delete. Try again.');

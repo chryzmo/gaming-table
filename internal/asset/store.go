@@ -62,8 +62,29 @@ type Asset struct {
 	Bytes     int64     `json:"bytes"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
-	sha256    string
+	// Uses lists the scenes showing the image, as their map or on tokens.
+	Uses   []Use `json:"uses"`
+	sha256 string
 }
+
+// Use is one scene that shows an image: as its map, on tokens, or both.
+type Use struct {
+	CampaignID   string `json:"campaignId"`
+	CampaignName string `json:"campaignName"`
+	SceneID      string `json:"sceneId"`
+	SceneName    string `json:"sceneName"`
+	Map          bool   `json:"map"`
+	Tokens       int    `json:"tokens"`
+}
+
+// InUseError is returned by Delete when scenes still show the image. It
+// matches ErrInUse.
+type InUseError struct{ Uses []Use }
+
+func (e *InUseError) Error() string { return ErrInUse.Error() }
+
+// Is makes errors.Is(err, ErrInUse) true.
+func (e *InUseError) Is(target error) bool { return target == ErrInUse }
 
 // ETag is a strong validator for the asset's bytes.
 func (a Asset) ETag() string { return `"` + a.sha256 + `"` }
@@ -160,6 +181,7 @@ func scan(row interface{ Scan(...any) error }) (Asset, error) {
 		return Asset{}, err
 	}
 	a.CreatedAt, a.UpdatedAt = time.UnixMilli(created).UTC(), time.UnixMilli(updated).UTC()
+	a.Uses = []Use{}
 	return a, nil
 }
 
@@ -178,7 +200,66 @@ func (s *Store) List(ctx context.Context, dmID string) ([]Asset, error) {
 		}
 		out = append(out, a)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list assets: %w", err)
+	}
+	uses, err := s.uses(ctx, dmID, "")
+	if err != nil {
+		return nil, err
+	}
+	for i := range out {
+		if u := uses[out[i].ID]; u != nil {
+			out[i].Uses = u
+		}
+	}
+	return out, nil
+}
+
+// Uses lists the scenes of the DM's campaigns that show one of their images.
+func (s *Store) Uses(ctx context.Context, dmID, assetID string) ([]Use, error) {
+	m, err := s.uses(ctx, dmID, assetID)
+	if err != nil {
+		return nil, err
+	}
+	if u := m[assetID]; u != nil {
+		return u, nil
+	}
+	return []Use{}, nil
+}
+
+// uses finds the scenes of the DM's campaigns that show their images, keyed
+// by image; only those of assetID unless it is empty. Ordered by campaign
+// and scene name.
+func (s *Store) uses(ctx context.Context, dmID, assetID string) (map[string][]Use, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT u.asset_id, c.id, c.name, sc.id, sc.name, MAX(u.is_map), SUM(u.is_token)
+		FROM (
+			SELECT id AS scene_id, asset_id, 1 AS is_map, 0 AS is_token FROM scenes
+			UNION ALL
+			SELECT scene_id, asset_id, 0, 1 FROM tokens WHERE asset_id IS NOT NULL
+		) u
+		JOIN scenes sc ON sc.id = u.scene_id
+		JOIN campaigns c ON c.id = sc.campaign_id
+		WHERE c.dm_id = ? AND (? = '' OR u.asset_id = ?)
+		GROUP BY u.asset_id, sc.id
+		ORDER BY c.name, c.id, sc.name, sc.id`, dmID, assetID, assetID)
+	if err != nil {
+		return nil, fmt.Errorf("asset uses: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[string][]Use{}
+	for rows.Next() {
+		var id string
+		var u Use
+		if err := rows.Scan(&id, &u.CampaignID, &u.CampaignName, &u.SceneID, &u.SceneName, &u.Map, &u.Tokens); err != nil {
+			return nil, fmt.Errorf("asset uses: %w", err)
+		}
+		out[id] = append(out[id], u)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("asset uses: %w", err)
+	}
+	return out, nil
 }
 
 // Usage reports the DM's storage use.
@@ -250,7 +331,7 @@ func (s *Store) Create(ctx context.Context, dmID, kind, name string, r io.Reader
 	a := Asset{
 		ID: token.NewID(), Kind: kind, Name: name, MIME: img.MIME,
 		Width: img.Width, Height: img.Height, Bytes: int64(len(img.Data)),
-		CreatedAt: now, UpdatedAt: now, sha256: hex.EncodeToString(sum[:]),
+		CreatedAt: now, UpdatedAt: now, Uses: []Use{}, sha256: hex.EncodeToString(sum[:]),
 	}
 
 	// Write the file first, under a temporary name, then record it. If the
@@ -324,7 +405,11 @@ func (s *Store) Delete(ctx context.Context, dmID, id string) error {
 		if _, err := s.Get(ctx, dmID, id); err != nil {
 			return err
 		}
-		return ErrInUse
+		uses, err := s.Uses(ctx, dmID, id)
+		if err != nil {
+			return err
+		}
+		return &InUseError{Uses: uses}
 	}
 	if err := os.Remove(s.path(id)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("remove asset file: %w", err)

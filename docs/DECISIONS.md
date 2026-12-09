@@ -648,6 +648,22 @@ prepared outside the table, with or without a session (M5).
   while it shows something, and dropped once nothing is shown and nobody is
   connected. Still not stored: a server restart forgets it (as in D46).
 
+**D48. Where an image is used (2026-12-09).** One library image can be the
+map of many scenes, in several campaigns, and appear on tokens; each scene
+keeps its own tokens and visible area (D39, D41).
+- **Shown in the library.** Every image carries `uses`: the scenes of the
+  DM's campaigns that show it, as their map or on tokens, with campaign and
+  scene names. The library card says "Used in N scenes" and lists them, each
+  opening the scene on the preparation page (D47); unused images say so, to
+  help tidy the library.
+- **Deleting stays refused while in use** (D41, D42): nothing is removed
+  from scenes silently. The library explains what to delete first instead of
+  offering to delete, and a refusal (a scene started using the image
+  meanwhile) is a 409 `asset_in_use` naming a scene, with every use in
+  `uses`.
+- **Computed, not stored.** Uses are read from scenes and tokens when the
+  library is listed, limited to the DM's own campaigns. No migration.
+
 ## Notes for future managed hosting
 
 Recorded 2026-12-08 at the maintainer's request; not scheduled. ARCHITECTURE
