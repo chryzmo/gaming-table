@@ -848,7 +848,9 @@ describe('dice', () => {
     const user = await atTheTable();
     await user.click(screen.getByRole('button', { name: 'Dice' }));
     const tray = screen.getByRole('complementary', { name: 'Dice' });
-    expect(within(tray).getByLabelText('Dice to roll')).toHaveFocus();
+    await waitFor(() => {
+      expect(within(tray).getByLabelText('Dice to roll')).toHaveFocus();
+    });
     expect(within(tray).getByText('No rolls yet this session.')).toBeVisible();
 
     await user.click(within(tray).getByRole('button', { name: 'Add a d20' }));
@@ -885,7 +887,9 @@ describe('dice', () => {
     // Escape closes the tray and returns focus to its button.
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('complementary', { name: 'Dice' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Dice' })).toHaveFocus();
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Dice' })).toHaveFocus();
+    });
   });
 
   it('notices other people’s rolls while the tray is closed, not earlier ones', async () => {
