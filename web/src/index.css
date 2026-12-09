@@ -716,6 +716,10 @@ button.chip-button[aria-pressed='true']:hover:not(:disabled) {
   background: var(--surface);
   color: var(--text);
   box-shadow: 0 24px 64px rgb(0 0 0 / 50%);
+  /* Long forms scroll inside the dialog, so its buttons stay reachable on
+     short screens. */
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
 }
 
 .dialog h2 {
@@ -1474,6 +1478,7 @@ button.pick[aria-pressed='true']:hover:not(:disabled) {
 }
 
 button.token-button {
+  position: relative;
   width: 100%;
   height: 100%;
   min-height: 0;
@@ -1516,6 +1521,19 @@ button.token-button:focus-visible,
   width: 100%;
   height: 100%;
   object-fit: cover;
+  pointer-events: none;
+}
+
+/* Starter art: the silhouette masks a pale fill, so it sits on the token's
+   colour and stays legible on every palette entry. */
+.token-art {
+  /* Absolute: an empty grid item would size its percentages to zero. */
+  position: absolute;
+  inset: 13%;
+  background: rgb(255 255 255 / 92%);
+  mask-size: contain;
+  mask-repeat: no-repeat;
+  mask-position: center;
   pointer-events: none;
 }
 
@@ -1656,35 +1674,35 @@ fieldset.size-choice legend {
   outline-offset: 4px;
 }
 
-.swatch[data-color='red'] {
+:is(.swatch, .art-preview)[data-color='red'] {
   --swatch: #a63d33;
 }
 
-.swatch[data-color='orange'] {
+:is(.swatch, .art-preview)[data-color='orange'] {
   --swatch: #b0632a;
 }
 
-.swatch[data-color='yellow'] {
+:is(.swatch, .art-preview)[data-color='yellow'] {
   --swatch: #a88a1f;
 }
 
-.swatch[data-color='green'] {
+:is(.swatch, .art-preview)[data-color='green'] {
   --swatch: #3f7d48;
 }
 
-.swatch[data-color='teal'] {
+:is(.swatch, .art-preview)[data-color='teal'] {
   --swatch: #2f7a78;
 }
 
-.swatch[data-color='blue'] {
+:is(.swatch, .art-preview)[data-color='blue'] {
   --swatch: #3a5ea8;
 }
 
-.swatch[data-color='purple'] {
+:is(.swatch, .art-preview)[data-color='purple'] {
   --swatch: #6d4aa6;
 }
 
-.swatch[data-color='gray'] {
+:is(.swatch, .art-preview)[data-color='gray'] {
   --swatch: #5b5f66;
 }
 
@@ -1709,4 +1727,29 @@ fieldset.size-choice legend {
 
 .pick-grid.small button.pick img {
   aspect-ratio: 1;
+}
+
+/* Starter art in the add-token picker: the silhouette on the chosen colour. */
+.pick-grid.art {
+  grid-template-columns: repeat(auto-fill, minmax(5rem, 1fr));
+  max-height: none;
+  overflow: visible;
+}
+
+.pick-grid.art button.pick {
+  justify-items: center;
+  text-align: center;
+}
+
+.art-preview {
+  position: relative;
+  display: block;
+  width: 3.25rem;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--swatch, #5b5f66);
+}
+
+button.pick span.token-art {
+  inset: 15%;
 }

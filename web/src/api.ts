@@ -529,12 +529,43 @@ export const maxTokenLabelChars = 32;
 /** Smallest token diameter in map pixels (server limit). */
 export const minTokenSize = 4;
 
+/**
+ * Starter silhouettes bundled with the application (public/tokens/<name>.svg,
+ * CC0). Keep in sync with Arts in internal/tabletop/tokens.go; tests check
+ * both against the files.
+ */
+export const tokenArts = [
+  { name: 'fighter', title: 'Fighter' },
+  { name: 'spellcaster', title: 'Spellcaster' },
+  { name: 'archer', title: 'Archer' },
+  { name: 'rogue', title: 'Rogue' },
+  { name: 'cleric', title: 'Cleric' },
+  { name: 'beast', title: 'Beast' },
+  { name: 'dragon', title: 'Dragon' },
+  { name: 'undead', title: 'Undead' },
+  { name: 'goblin', title: 'Goblin' },
+  { name: 'giant', title: 'Giant' },
+  { name: 'ghost', title: 'Ghost' },
+  { name: 'spider', title: 'Spider' },
+] as const;
+export type TokenArt = (typeof tokenArts)[number]['name'];
+
+export function isTokenArt(v: unknown): v is TokenArt {
+  return typeof v === 'string' && tokenArts.some((a) => a.name === v);
+}
+
+export function tokenArtURL(art: TokenArt): string {
+  return `/tokens/${art}.svg`;
+}
+
 /** A piece on a scene: (x, y) is its centre and size its diameter, in map pixels. */
 export interface Token {
   id: string;
   label: string;
   color: TokenColor;
   assetId: string | null;
+  /** Starter art drawn on the coloured disc; never set together with assetId. */
+  art: TokenArt | null;
   x: number;
   y: number;
   size: number;
@@ -562,6 +593,8 @@ export function parseToken(v: unknown): Token | null {
       // An unknown colour from a newer server shows as gray.
       color: isTokenColor(v.color) ? v.color : 'gray',
       assetId: v.assetId,
+      // Missing (an older server) or unknown (a newer one): no starter art.
+      art: isTokenArt(v.art) ? v.art : null,
       x: v.x,
       y: v.y,
       size: v.size,
@@ -590,6 +623,7 @@ export interface NewToken {
   label: string;
   color: TokenColor;
   assetId?: string;
+  art?: TokenArt;
   x: number;
   y: number;
   size: number;

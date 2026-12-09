@@ -71,6 +71,7 @@ type CreateTokenRequest struct {
 	Label   string  `json:"label"`
 	Color   string  `json:"color"`
 	AssetID string  `json:"assetId"`
+	Art     string  `json:"art"`
 	X       float64 `json:"x"`
 	Y       float64 `json:"y"`
 	Size    float64 `json:"size"`
@@ -224,6 +225,8 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 		httpapi.WriteError(w, http.StatusUnprocessableEntity, "invalid_label", err.Error())
 	case errors.Is(err, ErrInvalidColor):
 		httpapi.WriteError(w, http.StatusUnprocessableEntity, "invalid_color", err.Error())
+	case errors.Is(err, ErrInvalidArt), errors.Is(err, ErrArtAndImage):
+		httpapi.WriteError(w, http.StatusUnprocessableEntity, "invalid_art", err.Error())
 	case errors.Is(err, ErrInvalidPlacement):
 		httpapi.WriteError(w, http.StatusUnprocessableEntity, "invalid_placement", err.Error())
 	case errors.Is(err, ErrLimitReached), errors.Is(err, ErrTooManyTokens):
