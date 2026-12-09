@@ -258,8 +258,9 @@ container. Pass Playwright arguments through, for example
 (Linux, WSL, CI) LiveKit uses host networking. On Docker Desktop (Windows,
 macOS) the script instead publishes its ports on loopback, advertises
 `127.0.0.1` to browsers and sends webhooks to `host.docker.internal`. It also
-runs two Playwright workers there, because more parallel browsers made
-timing-sensitive tests fail at random; set `GT_E2E_WORKERS` to change it. Without
+runs one Playwright worker there: with two, tests that put several browsers in
+a call at once overloaded the machine and timed out or dropped audio, and the
+run was slower overall. Set `GT_E2E_WORKERS` to change it. Without
 Docker, or with `GT_E2E_MEDIA=0`, the voice/video tests are skipped; in CI they
 are required. Several other tests then fail as well, because they forbid
 browser console errors and the media token request returns 503 when voice and

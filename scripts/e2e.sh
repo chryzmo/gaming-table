@@ -31,9 +31,11 @@ if [[ "${GT_E2E_MEDIA:-1}" != "0" ]] && docker info >/dev/null 2>&1; then
     app_host="host.docker.internal"
     network=(-p "127.0.0.1:${port}:${port}" -p "127.0.0.1:$((port + 1)):$((port + 1))"
       -p "127.0.0.1:51000-51049:51000-51049/udp")
-    # Media through Docker Desktop's port forwarding is costly; with more
-    # parallel browsers, timing-sensitive tests fail at random.
-    export GT_E2E_WORKERS="${GT_E2E_WORKERS:-2}"
+    # Media through Docker Desktop's port forwarding is costly: with two
+    # workers, tests with several live browsers overloaded the machine and
+    # timed out or dropped audio. One worker passes reliably and is also
+    # faster overall (about 2 minutes against 3-6 with two).
+    export GT_E2E_WORKERS="${GT_E2E_WORKERS:-1}"
   else
     bind="127.0.0.1" node_ip="" app_host="127.0.0.1" network=(--network host)
   fi
