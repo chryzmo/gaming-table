@@ -651,6 +651,8 @@ paths:
                 assetId:
                   type: string
                   description: An image in the DM's library to show instead of the coloured disc.
+                art:
+                  $ref: '#/components/schemas/TokenArt'
                 x:
                   type: number
                 y:
@@ -688,7 +690,8 @@ paths:
             Invalid label (`invalid_label`) or colour (`invalid_color`); the
             centre off the map or the size outside 4 px to the map's longer
             side (`invalid_placement`); an image not in the DM's library
-            (`invalid_asset`).
+            (`invalid_asset`); unknown starter art, or starter art together
+            with an image (`invalid_art`).
           content:
             application/json:
               schema:
@@ -752,8 +755,8 @@ paths:
           description: |
             Invalid label (`invalid_label`) or colour (`invalid_color`); the
             centre off the map or the size outside 4 px to the map's longer
-            side (`invalid_placement`); an image not in the DM's library
-            (`invalid_asset`).
+            side (`invalid_placement`). A token's picture cannot be changed;
+            sending `assetId` or `art` here is a 400.
           content:
             application/json:
               schema:
@@ -1251,9 +1254,16 @@ components:
     TokenColor:
       type: string
       enum: [red, orange, yellow, green, teal, blue, purple, gray]
+    TokenArt:
+      type: string
+      description: |
+        A starter silhouette bundled with the application, served at
+        `/tokens/{art}.svg` (CC0) and drawn on the token's coloured disc.
+        Fixed when the token is created; never set together with `assetId`.
+      enum: [archer, beast, cleric, dragon, fighter, ghost, giant, goblin, rogue, spellcaster, spider, undead]
     Token:
       type: object
-      required: [id, label, color, assetId, x, y, size, hidden]
+      required: [id, label, color, assetId, art, x, y, size, hidden]
       additionalProperties: false
       description: |
         A piece on a scene. `x` and `y` are its centre and `size` its
@@ -1267,6 +1277,10 @@ components:
           $ref: '#/components/schemas/TokenColor'
         assetId:
           type: [string, 'null']
+        art:
+          oneOf:
+            - $ref: '#/components/schemas/TokenArt'
+            - type: 'null'
         x:
           type: number
         y:

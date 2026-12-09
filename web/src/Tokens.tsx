@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
-import { campaignAssetFileURL, type Token } from './api.ts';
+import { campaignAssetFileURL, tokenArtURL, type Token } from './api.ts';
 
 /** Up to two initials of a token label, e.g. "Goblin Archer" → "GA". */
 export function tokenInitials(label: string): string {
@@ -202,6 +202,8 @@ export function TokenLayer({
             >
               {t.assetId ? (
                 <img src={campaignAssetFileURL(campaignId, t.assetId)} alt="" draggable={false} />
+              ) : t.art ? (
+                <TokenArtImage art={t.art} />
               ) : (
                 <span className="token-initials" aria-hidden="true">
                   {tokenInitials(t.label)}
@@ -215,5 +217,17 @@ export function TokenLayer({
         );
       })}
     </ul>
+  );
+}
+
+/** A starter silhouette, tinted by CSS (a mask over a pale fill). */
+export function TokenArtImage({ art }: { art: NonNullable<Token['art']> }) {
+  return (
+    <span
+      className="token-art"
+      data-art={art}
+      aria-hidden="true"
+      style={{ maskImage: `url(${tokenArtURL(art)})` }}
+    />
   );
 }

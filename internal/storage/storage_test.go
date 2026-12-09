@@ -189,3 +189,42 @@ func mustExec(t *testing.T, db *sql.DB, q string) {
 		t.Fatalf("%s: %v", q, err)
 	}
 }
+
+// Migration 0007: a token shows starter art or a library image, never both.
+func TestTokenArtExcludesImage(t *testing.T) {
+	db, err := Open(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	tx, err := db.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	// CHECK constraints apply per statement; foreign keys only at commit,
+	// which never happens, so no scene or image rows are needed.
+	if _, err := tx.Exec(`PRAGMA defer_foreign_keys = ON`); err != nil {
+		t.Fatal(err)
+	}
+	insert := func(id string, asset, art any) error {
+		_, err := tx.Exec(`INSERT INTO tokens (id, scene_id, asset_id, art, label, color, x, y, size, hidden, created_at, updated_at)
+			VALUES (?, 's', ?, ?, 'x', 'red', 1, 1, 10, 0, 0, 0)`, id, asset, art)
+		return err
+	}
+	for id, c := range map[string]struct {
+		asset, art any
+		ok         bool
+	}{
+		"plain": {nil, nil, true},
+		"art":   {nil, "dragon", true},
+		"image": {"a", nil, true},
+		"both":  {"a", "dragon", false},
+		"empty": {nil, "", false},
+		"long":  {nil, strings.Repeat("x", 33), false},
+	} {
+		if err := insert(id, c.asset, c.art); (err == nil) != c.ok {
+			t.Errorf("%s: err = %v, want ok = %v", id, err, c.ok)
+		}
+	}
+}

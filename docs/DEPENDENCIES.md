@@ -53,6 +53,14 @@ are shipped in the built frontend.
 
 ## Bundled artwork
 
-None yet. Artwork arrives with tokens (M3/M5) and must be CC0 or CC BY 4.0 (or
-otherwise permit redistribution and commercial use), with provenance recorded in
-an asset manifest.
+Bundled artwork must be CC0 or CC BY 4.0 (or otherwise permit redistribution
+and commercial use), with its provenance recorded in this manifest.
+
+### Asset manifest
+
+| Files | What | Author and source | Licence | Added |
+|---|---|---|---|---|
+| `web/public/tokens/{archer,beast,cleric,dragon,fighter,ghost,giant,goblin,rogue,spellcaster,spider,undead}.svg` | Starter token silhouettes (D44) | Drawn for this project by its contributors; original work, not derived from other artwork | CC0 1.0 Universal, notice in `web/public/licenses/starter-tokens-CC0.txt` | 2026-12-08 |
+| `web/public/favicon.svg` | Application icon | Drawn for this project | AGPL-3.0-only (with the application) | M0 |
+
+Fonts are listed with the frontend dependencies above.

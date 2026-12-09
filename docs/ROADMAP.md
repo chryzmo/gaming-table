@@ -34,7 +34,7 @@ All criteria below are mandatory and initially unverified. Record evidence (comm
 - [ ] Disconnected participants can reconnect and recover current state. (Network interruption tests.)
 - [ ] Guests cannot access other campaigns or unpublished assets. (Negative HTTP, WebSocket and media authorization tests.) *Partial: HTTP and WebSocket campaign isolation tested (M1); media tokens and LiveKit-side enforcement tested (M2 slice 1); assets: DM-only library access tested (M3 slice 1); guests fetch only the map shared in a live session, losing access when sharing stops, the session ends or they are removed (M3 slice 2, HTTP and multi-browser tests); hidden tokens and their images never reach guests (M3 slice 3).*
 - [ ] No mandatory paid services, telemetry or external accounts are required. (Configuration/dependency audit and self-hosted deployment.)
-- [ ] Bundled artwork has documented redistribution and commercial-use rights. (Asset manifest audit.)
+- [ ] Bundled artwork has documented redistribution and commercial-use rights. (Asset manifest audit.) *Partial (M3 slice 4, 2026-12-08): the twelve starter token silhouettes are original CC0 work (D44), listed with the favicon in the asset manifest in [DEPENDENCIES.md](DEPENDENCIES.md); `internal/tabletop/tokens_test.go` and `web/src/tokens.test.ts` keep the bundled files and the server's and client's lists in step, and keep the files inert. Final audit of everything bundled at release (M7).*
 
 ## Additional engineering validation
 Design for eight participants and six-hour sessions; the approved release gate is five participants for four hours. Check Chrome, Firefox, Edge, Safari and representative tablets; phones best effort. Validate AMD64 and ARM64 images, upgrades, CLI password reset, invitation revocation, guest removal and backup restore. Record actual results; do not claim untested platform support. Test concurrent token moves, stale revisions, invalid coordinates, private dice and hidden token leakage. Document active-map clipping limitation prominently.
@@ -93,3 +93,35 @@ Design for eight participants and six-hour sessions; the approved release gate i
   - Throttling uses the direct peer address (no trusted-proxy support until M7).
   - Live session state is in memory, so a restart ends live sessions by design.
   - A DM disabled from the CLI keeps an already open live panel until their next command.
+
+### M3: Tabletop (2026-12-08)
+- **Delivered in four slices:**
+  - PR #13: the image library, with metadata removed from uploads;
+  - PR #14: scenes and the shared battle map;
+  - PR #15: tokens, with synchronised moves;
+  - branch `m3/starter-tokens`: the bundled starter tokens and this evidence.
+
+  Design records: D39–D42 and D44 in [DECISIONS.md](DECISIONS.md).
+- **Environment:** native Windows 11 with Git Bash (D43), Go 1.27.0, Node 24.22.3, Docker Desktop 29.10.1 (Linux engine), golangci-lint 2.15.0, Playwright Chromium. Slices 1–3 were developed on WSL2 Ubuntu; CI runs on Linux for every PR.
+- **Exit criteria: multi-browser E2E and permission tests.**
+  - **Uploads:**
+    - `e2e/library.spec.ts`: upload, metadata removal, SVG refused, and no access by another DM or an anonymous visitor.
+    - `internal/asset`: malformed and adversarial images, including a fuzz target.
+  - **Shared map:**
+    - `e2e/battle-map.spec.ts`: the DM shows a map, and each player opens, pans and zooms it independently.
+    - `internal/session/scenes_test.go`: guests fetch only the map shared in a live session. They lose access when sharing stops, the session ends or they are removed.
+  - **Token placement and final drag synchronisation:**
+    - `e2e/tokens.spec.ts`: a DM and two players in separate browsers. A mouse drag and keyboard moves reach everyone, and positions survive a reload. Hidden tokens, including their names and art, are absent from the players' pages. Starter art is drawn from the bundled silhouette.
+    - `internal/session/tokens_test.go`: invalid and concurrent moves, hidden-token filtering, token images, starter-art validation, and the art players receive.
+  - **Isolation:** other DMs, anonymous callers and guests of other campaigns are refused across HTTP and WebSocket, in the Go tests and E2E listed above and those from M1.
+- **Automated checks:** `make check` exited 0 on branch `m3/starter-tokens` on 2026-12-08; see the PR for the counts.
+- **Upgrade:** a database created by `main` (PR #15), holding a plain token and a hidden token with an image, was opened by this branch's binary:
+  - migration 0007 applied;
+  - both tokens kept every field and gained `"art": null`;
+  - the DM's session survived;
+  - a starter-art token could then be created.
+- **Status:** M3's exit criteria are demonstrated. Known limitations:
+  - E2E covers Chromium only; other browsers in M7.
+  - Scenes can be prepared before a session only from the table; a preparation view outside it is M5.
+  - A token's picture (starter art or image) can't be changed after creation; delete the token and add a new one.
+  - Client-side map clipping is visual only, and the visibility rectangle is M4.

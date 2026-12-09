@@ -58,9 +58,13 @@ const tokenCentre = (page: Page, name: string) =>
       };
     });
 
-async function addToken(page: Page, name: string, color: string, hidden: boolean) {
+async function addToken(page: Page, name: string, color: string, hidden: boolean, art: string) {
   await page.getByRole('button', { name: 'Add token' }).click();
   const dialog = page.getByRole('dialog', { name: 'Add token' });
+  await dialog
+    .getByRole('list', { name: 'Starter art (optional)' })
+    .getByRole('button', { name: art })
+    .click();
   await dialog.getByLabel('Name').fill(name);
   await dialog.getByRole('radio', { name: color }).check();
   await dialog.getByRole('radio', { name: 'Huge' }).check();
@@ -103,8 +107,8 @@ test('tokens: hidden ones stay private, moves reach everyone and survive a reloa
   const dialog = page.getByRole('dialog', { name: 'New scene' });
   await dialog.getByRole('button', { name: mapName }).click();
   await dialog.getByRole('button', { name: 'Create scene' }).click();
-  await addToken(page, 'Goblin', 'Green', false);
-  await addToken(page, 'Assassin', 'Purple', true);
+  await addToken(page, 'Goblin', 'Green', false, 'Goblin');
+  await addToken(page, 'Assassin', 'Purple', true, 'Rogue');
   await expect(page.getByRole('button', { name: 'Assassin (hidden from players)' })).toBeVisible();
   await page.getByRole('button', { name: 'Show to players' }).click();
   await page.getByRole('button', { name: 'Start session' }).click();
@@ -115,9 +119,22 @@ test('tokens: hidden ones stay private, moves reach everyone and survive a reloa
     for (const p of [grog.page, pike.page]) {
       await expect(p.getByRole('button', { name: 'Goblin', exact: true })).toBeVisible();
     }
-    // The hidden token is not on the players' pages at all.
+    // The hidden token is not on the players' pages at all, art included.
     await expect(grog.page.getByRole('button', { name: /Assassin/ })).toHaveCount(0);
     expect(await grog.page.content()).not.toContain('Assassin');
+    expect(await grog.page.content()).not.toContain('rogue');
+
+    // Starter art: the bundled silhouette is drawn on the token, and loads.
+    const art = grog.page
+      .getByRole('button', { name: 'Goblin', exact: true })
+      .locator('[data-art="goblin"]');
+    await expect(art).toBeVisible();
+    expect(await art.evaluate((el) => getComputedStyle(el).maskImage)).toContain(
+      '/tokens/goblin.svg',
+    );
+    const svg = await grog.page.request.get('/tokens/goblin.svg');
+    expect(svg.ok()).toBe(true);
+    expect(svg.headers()['content-type']).toContain('image/svg+xml');
 
     // Grog drags the goblin with the mouse; everyone sees where it lands.
     const start = await tokenCentre(grog.page, 'Goblin');

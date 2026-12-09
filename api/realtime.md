@@ -88,7 +88,7 @@ received on the same connection.
       "tokens": [
         {
           "id": "…", "label": "Goblin", "color": "green", "assetId": null,
-          "x": 812.5, "y": 440, "size": 120, "hidden": false
+          "art": "goblin", "x": 812.5, "y": 440, "size": 120, "hidden": false
         }
       ]
     }
@@ -105,7 +105,9 @@ The `state` fields:
   may fetch it only while it is shared in the live session.
 - `scene.tokens` are in drawing order (later on top). `x` and `y` are a
   token's centre and `size` its diameter, in map pixels; `assetId` is an image
-  shown instead of the coloured disc, or `null`. **Guests never receive hidden
+  shown instead of the coloured disc, or `null`; `art` is a starter silhouette
+  drawn on the disc (`/tokens/{art}.svg`), or `null`, and never set together
+  with `assetId`. Clients treat an unknown `art` as none. **Guests never receive hidden
   tokens**, not even their IDs, and may fetch only visible tokens' images.
   The DM receives every token, with `hidden`.
 - A guest who is not admitted gets `participants: []`, `dmConnected: null` and
