@@ -16,3 +16,8 @@ Rules:
   release-note documentation, and must never happen silently.
 - Prefer `STRICT` tables and explicit `FOREIGN KEY ... ON DELETE` behavior.
   Foreign keys are enabled on every connection.
+- Add sample rows for each new migration to `samples` in
+  `internal/storage/upgrade_test.go`: rows a database at that version could
+  hold. The test upgrades from every earlier version and checks that no row
+  is lost or changed. List each column added to an existing table in its
+  `added` map, with the value existing rows get.

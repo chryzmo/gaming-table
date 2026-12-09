@@ -30,7 +30,7 @@ All criteria below are mandatory and initially unverified. Record evidence (comm
 - [x] The DM can resize and reposition a rectangular visibility window. (E2E and filtering tests.) *Evidence: M4 slices 1–2, 2026-12-09: `web/e2e/visibility.spec.ts` (DM and a player in separate browsers: the DM creates, moves by keyboard and resizes by mouse the area; the player's map is clipped to it, tokens outside never reach the player's page, the player cannot push a token past its edge, revealing the whole map and a reload behave); `internal/session/visibility_test.go` (what players receive, fetch and may move; authorization). Chromium only; other browsers in M7.*
 - [x] The DM can present a static image without interrupting audio. (Real media test.) *Evidence: M4 slice 3, 2026-12-09: `web/e2e/presentation.spec.ts` (a DM and a player through a real LiveKit: conversation → shared map → presented image → the player closing and reopening it → back to the map → conversation; incoming audio on both sides never paused for 1 s, with the same audio tracks, peer connections and `<audio>` elements throughout); `internal/session/presentation_test.go` (who may present, what guests receive and fetch). Chromium only; other browsers in M7.*
 - [ ] Participants can roll generic dice expressions and see authorized results. (Unit and multi-client integration.)
-- [ ] Campaign state survives application restarts. (Integration and restore drill.)
+- [ ] Campaign state survives application restarts. (Integration and restore drill.) *Partial (M5 slice 3, 2026-12-09): `cmd/gaming-table/restart_test.go` restarts the real server twice on the same data directory: campaigns, scenes, visible areas, tokens of every kind, images (byte for byte), the invitation and players are kept, DMs and players stay signed in, a live session then runs on the restored data, and a token moved during it keeps its position; `internal/storage/upgrade_test.go` upgrades a database from every earlier schema version without losing or changing a row. Restore drill pending (M7).*
 - [ ] Disconnected participants can reconnect and recover current state. (Network interruption tests.)
 - [ ] Guests cannot access other campaigns or unpublished assets. (Negative HTTP, WebSocket and media authorization tests.) *Partial: HTTP and WebSocket campaign isolation tested (M1); media tokens and LiveKit-side enforcement tested (M2 slice 1); assets: DM-only library access tested (M3 slice 1); guests fetch only the map shared in a live session, losing access when sharing stops, the session ends or they are removed (M3 slice 2, HTTP and multi-browser tests); hidden tokens and their images never reach guests (M3 slice 3), nor tokens outside the visibility window (M4 slice 1); guests fetch a presented image only while it is presented, and never another DM's image (M4 slice 3).*
 - [ ] No mandatory paid services, telemetry or external accounts are required. (Configuration/dependency audit and self-hosted deployment.)
@@ -146,3 +146,41 @@ Design for eight participants and six-hour sessions; the approved release gate i
   - E2E covers Chromium only; other browsers in M7.
   - The visibility window hides tokens; the map image is only clipped visually, and players receive all of it (D45).
   - A presented image is not stored: a server restart, which ends live sessions, ends it too.
+
+### M5: Scene and asset libraries, offline preparation (2026-12-09)
+- **Delivered in three slices:**
+  - PR #23: preparing scenes from the campaign page, and keeping a scene or image shown before the session while the DM moves between pages;
+  - PR #24: where each library image is used, and naming those scenes when deleting one in use;
+  - branch `m5/restart-migrations`: the restart and upgrade tests and this evidence.
+
+  Design records: D47 and D48 in [DECISIONS.md](DECISIONS.md).
+- **Environment:** as M4 (native Windows 11, Docker Desktop for LiveKit); CI runs on Linux for every PR.
+- **Exit criteria:**
+  - **Restart test:** `cmd/gaming-table/restart_test.go` runs the real server on a data directory and prepares:
+    - two images;
+    - a campaign with an invitation and a player;
+    - a scene with a visible area and four tokens (an image, a plain one, a hidden one, and starter art outside the area);
+    - a second scene.
+
+    After restarting on the same directory:
+    - every REST view of that data reads the same, and the images are byte for byte identical;
+    - the DM's and the player's sign-ins still work, and the invitation still admits a new player.
+
+    A live session then runs: the player receives only the two tokens they may see, fetches the map, and moves a token. After a second restart the move is kept and the session has ended.
+  - **Migration test:** `internal/storage/upgrade_test.go` builds a database release by release up to each earlier schema version (0001–0007), storing sample rows each could hold, then upgrades it:
+    - the schema matches a new database;
+    - every earlier row keeps every value, and added columns start empty;
+    - rows of the newer versions can then be stored.
+
+    Each migration must bring sample rows, so later ones are covered too. The test was confirmed to fail on a migration that rewrites stored names.
+  - **Reusable assets:**
+    - `internal/session/reuse_test.go`: one map in several scenes and campaigns shares no tokens or visible area; the library lists every use, and deleting a used image is refused, naming them; another DM learns nothing.
+    - `web/e2e/reuse.spec.ts`: the same through the browser.
+  - **Offline preparation:** `web/e2e/prepare.spec.ts` (see the criterion above).
+- **Automated checks:** see each PR.
+- **Upgrade:** M5 adds no migration; the migration test covers upgrades from every earlier version.
+- **Status:** M5's exit criteria are demonstrated. Known limitations:
+  - E2E covers Chromium only; other browsers in M7.
+  - A scene or image shown before the session is held in memory: a server restart forgets it, as it ends live sessions.
+  - Backup and restore are documented only as a volume copy in the remote install guide; the restore drill is M7.
+  - Duplicating a scene is not offered.

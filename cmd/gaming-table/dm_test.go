@@ -133,7 +133,8 @@ func startServer(t *testing.T, dataDir string) (string, func()) {
 	ctx, cancel := context.WithCancel(t.Context())
 	ready := make(chan net.Addr, 1)
 	done := make(chan error, 1)
-	cfg := config.Config{Addr: "127.0.0.1:0", DataDir: dataDir}
+	cfg := config.Config{Addr: "127.0.0.1:0", DataDir: dataDir,
+		MaxUploadMB: config.DefaultMaxUploadMB, StorageQuotaMB: config.DefaultStorageQuotaMB}
 	go func() { done <- serve(ctx, cfg, slog.New(slog.DiscardHandler), ready) }()
 	var addr net.Addr
 	select {
