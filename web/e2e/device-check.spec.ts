@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { e2eDM, goToTable, signIn, uniqueName } from './fixtures.ts';
+import { distinctAddress, e2eDM, goToTable, signIn, uniqueName } from './fixtures.ts';
 
 test('guests check camera and microphone in the waiting room; nothing is sent', async ({
   page,
@@ -21,6 +21,7 @@ test('guests check camera and microphone in the waiting room; nothing is sent', 
   });
   await guest.goto(link);
   await guest.getByLabel('Your display name').fill('Grog');
+  await distinctAddress(guest);
   await guest.getByRole('button', { name: 'Join the table' }).click();
   await expect(guest.getByRole('heading', { name: 'Waiting room' })).toBeVisible();
 

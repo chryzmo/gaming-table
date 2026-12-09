@@ -82,6 +82,21 @@ export function makePNG(w: number, h: number): Buffer {
 const livekitTeardownNoise =
   /^(DataChannel error on \w+: User-Initiated Abort|publisher data channel '\w+' closed unexpectedly)/;
 
+/**
+ * Gives page's guest joins their own client address. Every browser connects
+ * from 127.0.0.1, and the server limits new guests per address (20 an hour),
+ * which the whole suite exceeds. The test server trusts loopback as a reverse
+ * proxy (playwright.config.ts), as a real install trusts Caddy, so it takes
+ * the address from X-Forwarded-For. Addresses come from 198.18.0.0/15, which
+ * is reserved for testing.
+ */
+export async function distinctAddress(page: Page) {
+  const address = `198.${String(18 + Math.floor(Math.random() * 2))}.${String(Math.floor(Math.random() * 256))}.${String(1 + Math.floor(Math.random() * 254))}`;
+  await page.route('**/api/join', (route) =>
+    route.continue({ headers: { ...route.request().headers(), 'x-forwarded-for': address } }),
+  );
+}
+
 export async function joinAs(browser: Browser, link: string, name: string) {
   const context = await browser.newContext();
   const page = await context.newPage();
@@ -91,6 +106,7 @@ export async function joinAs(browser: Browser, link: string, name: string) {
   });
   await page.goto(link);
   await page.getByLabel('Your display name').fill(name);
+  await distinctAddress(page);
   await page.getByRole('button', { name: 'Join the table' }).click();
   return { context, page, errors };
 }

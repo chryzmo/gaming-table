@@ -94,6 +94,9 @@ export default defineConfig({
           GT_LOG_FORMAT: 'text',
           // Plain HTTP on loopback; production keeps Secure cookies.
           GT_COOKIE_SECURE: 'false',
+          // Browsers reach the server from loopback; tests give guests their own
+          // addresses in X-Forwarded-For (distinctAddress in e2e/fixtures.ts).
+          GT_TRUSTED_PROXIES: '127.0.0.1,::1',
           // Voice/video against the throwaway LiveKit of scripts/e2e.sh.
           ...(mediaE2E
             ? {

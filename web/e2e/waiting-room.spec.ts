@@ -1,5 +1,12 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { e2eDM, goToTable, removeAtTable, signIn, uniqueName } from './fixtures.ts';
+import {
+  distinctAddress,
+  e2eDM,
+  goToTable,
+  removeAtTable,
+  signIn,
+  uniqueName,
+} from './fixtures.ts';
 
 async function setUpCampaign(page: Page) {
   await signIn(page, e2eDM);
@@ -27,6 +34,7 @@ async function joinAs(browser: Browser, link: string, displayName: string) {
   });
   await page.goto(link);
   await page.getByLabel('Your display name').fill(displayName);
+  await distinctAddress(page);
   await page.getByRole('button', { name: 'Join the table' }).click();
   return { context, page, errors };
 }

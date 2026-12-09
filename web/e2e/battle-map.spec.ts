@@ -1,5 +1,5 @@
 import { expect, test, type Locator } from '@playwright/test';
-import { e2eDM, goToTable, signIn, uniqueName } from './fixtures.ts';
+import { distinctAddress, e2eDM, goToTable, signIn, uniqueName } from './fixtures.ts';
 
 // A 2×2 PNG.
 const tinyPNG = Buffer.from(
@@ -65,6 +65,7 @@ test('the DM shows a battle map; players see it and pan and zoom on their own', 
   try {
     await guest.goto(link);
     await guest.getByLabel('Your display name').fill('Grog');
+    await distinctAddress(guest);
     await guest.getByRole('button', { name: 'Join the table' }).click();
     await expect(guest.getByRole('heading', { name: 'Waiting room' })).toBeVisible();
 
