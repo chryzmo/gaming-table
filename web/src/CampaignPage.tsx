@@ -14,6 +14,7 @@ import { InvitationPanel } from './InvitationPanel.tsx';
 import { LiveSessionPanel } from './LiveSessionPanel.tsx';
 import { MoreIcon } from './icons.tsx';
 import { PlayersPanel } from './PlayersPanel.tsx';
+import { ScenesPanel } from './ScenesPanel.tsx';
 import { Popover } from './Popover.tsx';
 
 type PageState =
@@ -22,7 +23,7 @@ type PageState =
   | { status: 'error' }
   | { status: 'ready'; campaign: Campaign };
 
-/** One campaign: live session, rename, invitation link, players and delete. */
+/** One campaign: live session, scenes, rename, invitation link, players and delete. */
 export function CampaignPage() {
   const { id = '' } = useParams();
   const [page, setPage] = useState<PageState>({ status: 'loading' });
@@ -190,6 +191,7 @@ function CampaignDetails({
       )}
       <div className="prep-grid">
         <LiveSessionPanel campaignId={campaign.id} onConnectedGuests={setConnectedGuests} />
+        <ScenesPanel campaignId={campaign.id} />
         <InvitationPanel campaignId={campaign.id} />
         <PlayersPanel campaignId={campaign.id} connectedGuestIds={connectedGuests} />
       </div>

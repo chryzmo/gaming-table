@@ -128,7 +128,7 @@ type ScenesState =
 
 /**
  * The DM's battle map: choose or create a scene, look at it privately, and
- * show it to the players.
+ * show it to the players. Used at the table and on the scene preparation page.
  */
 export function DMMapPanel({
   campaignId,
@@ -137,6 +137,8 @@ export function DMMapPanel({
   run,
   move,
   onClose,
+  initialSceneId = null,
+  closeLabel,
 }: {
   campaignId: string;
   /** The scene shown to players, from the live state. */
@@ -146,9 +148,12 @@ export function DMMapPanel({
   /** Moves a token of the shared scene over the live connection. */
   move: (id: string, x: number, y: number) => Promise<void>;
   onClose: () => void;
+  /** The scene to open first; otherwise the shared one. */
+  initialSceneId?: string | null;
+  closeLabel?: string;
 }) {
   const [state, setState] = useState<ScenesState>({ status: 'loading' });
-  const [viewingId, setViewingId] = useState<string | null>(shared?.id ?? null);
+  const [viewingId, setViewingId] = useState<string | null>(initialSceneId ?? shared?.id ?? null);
   const [dialog, setDialog] = useState<'create' | 'rename' | 'delete' | null>(null);
   const [busy, setBusy] = useState(false);
   const menuRef = useRef<HTMLButtonElement>(null);
@@ -341,6 +346,7 @@ export function DMMapPanel({
       hideTitle={viewing !== null}
       controls={controls}
       onClose={onClose}
+      {...(closeLabel ? { closeLabel } : {})}
     >
       {body}
       {dialog === 'create' && (

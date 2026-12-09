@@ -8,6 +8,7 @@ import { JoinPage } from './JoinPage.tsx';
 import { LibraryPage } from './LibraryPage.tsx';
 import { LoginPage } from './LoginPage.tsx';
 import { PlayPage } from './PlayPage.tsx';
+import { ScenesPage } from './ScenesPage.tsx';
 import { SessionProvider, useSession } from './session.tsx';
 
 /** Renders children only for a signed-in DM; otherwise redirects to sign-in. */
@@ -47,6 +48,14 @@ export function AppRoutes() {
         element={
           <RequireDM>
             <DMTablePage />
+          </RequireDM>
+        }
+      />
+      <Route
+        path="/campaigns/:id/scenes"
+        element={
+          <RequireDM>
+            <ScenesPage />
           </RequireDM>
         }
       />

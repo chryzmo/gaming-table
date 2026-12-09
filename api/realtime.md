@@ -38,7 +38,7 @@ Every message is a single UTF-8 JSON text frame.
 | `getSnapshot` | anyone | Sends a fresh snapshot. Use it after suspecting a gap. |
 | `startSession` | DM | Makes the session live and admits everyone waiting (D19). Idempotent. |
 | `endSession` | DM | Ends the session; guests return to the waiting room, and sharing and presenting stop. Idempotent. |
-| `shareScene` | DM | Shows one of the campaign's scenes to everyone (`sceneId` required). Replaces any shared scene. Guests see it once admitted. |
+| `shareScene` | DM | Shows one of the campaign's scenes to everyone (`sceneId` required). Replaces any shared scene. Guests see it once admitted. Shared before the session, it stays shared while nobody is connected (D47), until stopped or the server restarts. |
 | `stopSharing` | DM | Stops showing the shared scene. Idempotent. |
 | `moveToken` | anyone admitted | Moves a token of the shared scene to (`x`, `y`), its new centre in map pixels. Guests may move only tokens they can see, and only to a centre inside the visibility window. Send the final position once a drag ends, not intermediate ones. |
 | `setVisibility` | DM | Sets the visibility window of the shared scene (`sceneId` must name it): a rectangle in map pixels, or `null` to reveal the whole map. Stored with the scene. |

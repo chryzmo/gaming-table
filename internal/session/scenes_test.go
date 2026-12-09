@@ -11,6 +11,9 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/coder/websocket"
 )
 
 // upload adds a w×h PNG to the DM's library and returns its ID.
@@ -291,4 +294,68 @@ func TestSceneAPIIsPrivateToTheCampaignOwner(t *testing.T) {
 	if code, _, _ := e.call("DELETE", "/api/assets/"+aliceMap, alice, ""); code != 204 {
 		t.Fatalf("delete freed image: %d", code)
 	}
+}
+
+// waitEmpty waits until nobody is connected to the campaign.
+func (e *env) waitEmpty(campaignID string) {
+	e.t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		e.hub.mu.Lock()
+		r := e.hub.rooms[campaignID]
+		empty := r == nil || len(r.clients) == 0
+		e.hub.mu.Unlock()
+		if empty {
+			return
+		}
+		if time.Now().After(deadline) {
+			e.t.Fatal("connections did not close")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// A scene (or image) shown before the session survives the DM moving between
+// pages, when for a moment nobody is connected.
+func TestShownBeforeTheSessionSurvivesDisconnecting(t *testing.T) {
+	e := newEnv(t)
+	alice := e.signIn("alice")
+	cid := e.createCampaign(alice, "C")
+	sid := e.createScene(alice, cid, e.upload(alice, "Map", 40, 30), "Map")
+	portrait := e.upload(alice, "Portrait", 8, 8)
+
+	prep := e.mustDial(cid, alice)
+	prep.waitFor("dm", func(State) bool { return true })
+	prep.share(sid, "share")
+	prep.present(portrait, "present")
+	_ = prep.conn.Close(websocket.StatusNormalClosure, "")
+	e.waitEmpty(cid)
+
+	table := e.mustDial(cid, alice)
+	s := table.waitFor("dm again", func(State) bool { return true })
+	if sharedID(s) != sid || presentedID(s) != portrait {
+		t.Fatalf("after reconnecting: scene %q, presentation %+v", sharedID(s), s.Presentation)
+	}
+
+	// Once nothing is shown, an empty room is dropped as before, whether the
+	// DM stops showing things or deletes them while nobody is connected.
+	table.command(CmdStopPresenting, "stop-image")
+	_ = table.conn.Close(websocket.StatusNormalClosure, "")
+	e.waitEmpty(cid)
+	if !e.roomKept(cid) {
+		t.Fatal("the room was dropped while a scene was still shown")
+	}
+	if code, b, _ := e.call("DELETE", "/api/campaigns/"+cid+"/scenes/"+sid, alice, ""); code != 204 {
+		t.Fatalf("delete scene: %d %s", code, b)
+	}
+	if e.roomKept(cid) {
+		t.Fatal("an empty room with nothing shown was kept")
+	}
+}
+
+func (e *env) roomKept(campaignID string) bool {
+	e.hub.mu.Lock()
+	defer e.hub.mu.Unlock()
+	_, ok := e.hub.rooms[campaignID]
+	return ok
 }
