@@ -4,6 +4,7 @@ import { ApiError, getCampaign, type Campaign } from './api.ts';
 import { DMMapPanel } from './BattleMap.tsx';
 import { ConfirmDialog } from './ConfirmDialog.tsx';
 import { DeviceCheck } from './DeviceCheck.tsx';
+import { useDiceTray } from './Dice.tsx';
 import { BackIcon, ImageIcon, MapIcon, PeopleIcon } from './icons.tsx';
 import { LazyCallPanel as CallPanel } from './LazyCallPanel.tsx';
 import { sessionStatusText, useDMLiveSession } from './LiveSessionPanel.tsx';
@@ -86,6 +87,7 @@ function DMTable({ campaign }: { campaign: Campaign }) {
   const imageButtonRef = useRef<HTMLButtonElement>(null);
   const live = state?.session.live ?? false;
   const connected = status === 'open';
+  const dice = useDiceTray(state, send);
 
   if (status === 'deleted') {
     return (
@@ -199,6 +201,7 @@ function DMTable({ campaign }: { campaign: Campaign }) {
         <MapIcon />
         Map
       </button>
+      {dice.button}
       <Popover
         label={`People (${String(participants.length)})`}
         buttonRef={peopleRef}
@@ -299,6 +302,8 @@ function DMTable({ campaign }: { campaign: Campaign }) {
       }
       actions={actions}
       notices={notices}
+      dock={dice.dock}
+      overlay={dice.notice}
     >
       {live ? (
         <CallPanel

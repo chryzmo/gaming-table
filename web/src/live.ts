@@ -32,6 +32,104 @@ export interface LiveState {
   scene: SharedScene | null;
   /** The image the DM presents over the scene; null when none, or when not admitted. */
   presentation: Presentation | null;
+  /** The live session's dice rolls this participant may see, oldest first. */
+  rolls: Roll[];
+}
+
+export type RollAudience = 'public' | 'dm' | 'private';
+
+/** One die of a roll; dropped dice don't count. */
+export interface RolledDie {
+  value: number;
+  dropped: boolean;
+}
+
+/** A term of a rolled expression: dice when `sides` > 0, else the modifier `value`. */
+export interface RolledTerm {
+  sign: 1 | -1;
+  count: number;
+  sides: number;
+  keep: number;
+  keepLowest: boolean;
+  value: number;
+  dice: RolledDie[];
+  total: number;
+}
+
+/** A dice roll, rolled by the server. */
+export interface Roll {
+  id: string;
+  at: string;
+  roller: { role: 'dm' | 'guest'; guestId?: string; displayName?: string };
+  audience: RollAudience;
+  /** Canonical form, e.g. "2d20kh1 + 5". */
+  expression: string;
+  terms: RolledTerm[];
+  total: number;
+}
+
+const num = (v: unknown, fallback = 0): number | null =>
+  v === undefined ? fallback : typeof v === 'number' && Number.isInteger(v) ? v : null;
+
+function parseTerm(v: unknown): RolledTerm | null {
+  if (!isRecord(v) || (v.sign !== 1 && v.sign !== -1)) return null;
+  const count = num(v.count);
+  const sides = num(v.sides);
+  const keep = num(v.keep);
+  const value = num(v.value);
+  const total = num(v.total, NaN);
+  const rawDice = v.dice ?? [];
+  if (count === null || sides === null || keep === null || value === null || total === null) {
+    return null;
+  }
+  if (Number.isNaN(total) || !Array.isArray(rawDice)) return null;
+  const dice: RolledDie[] = [];
+  for (const d of rawDice) {
+    if (!isRecord(d) || typeof d.value !== 'number') return null;
+    dice.push({ value: d.value, dropped: d.dropped === true });
+  }
+  return {
+    sign: v.sign,
+    count,
+    sides,
+    keep,
+    keepLowest: v.keepLowest === true,
+    value,
+    dice,
+    total,
+  };
+}
+
+export function parseRoll(v: unknown): Roll | null {
+  if (
+    !isRecord(v) ||
+    typeof v.id !== 'string' ||
+    typeof v.at !== 'string' ||
+    typeof v.expression !== 'string' ||
+    typeof v.total !== 'number' ||
+    (v.audience !== 'public' && v.audience !== 'dm' && v.audience !== 'private') ||
+    !Array.isArray(v.terms) ||
+    !isRecord(v.roller) ||
+    (v.roller.role !== 'dm' && v.roller.role !== 'guest')
+  ) {
+    return null;
+  }
+  const terms = v.terms.map(parseTerm);
+  if (terms.some((t) => t === null)) return null;
+  const { roller } = v;
+  return {
+    id: v.id,
+    at: v.at,
+    roller: {
+      role: roller.role === 'dm' ? 'dm' : 'guest',
+      ...(typeof roller.guestId === 'string' ? { guestId: roller.guestId } : {}),
+      ...(typeof roller.displayName === 'string' ? { displayName: roller.displayName } : {}),
+    },
+    audience: v.audience,
+    expression: v.expression,
+    terms: terms.filter((t): t is RolledTerm => t !== null),
+    total: v.total,
+  };
 }
 
 /** An image the DM shows everyone (its library name is not sent). */
@@ -75,7 +173,8 @@ export type LiveCommand =
   | 'stopSharing'
   | 'moveToken'
   | 'present'
-  | 'stopPresenting';
+  | 'stopPresenting'
+  | 'roll';
 
 /** Extra command fields: shareScene requires sceneId. */
 export interface LiveCommandParams {
@@ -86,6 +185,9 @@ export interface LiveCommandParams {
   tokenId?: string;
   x?: number;
   y?: number;
+  /** roll: the dice expression and who sees the result. */
+  expression?: string;
+  audience?: RollAudience;
 }
 
 export class LiveCommandError extends Error {
@@ -111,6 +213,10 @@ export function parseSnapshot(v: unknown): { rev: number; state: LiveState } | n
   // Added without a protocol change: missing means none.
   const presentation = parsePresentation(v.state.presentation ?? null);
   if (presentation === undefined) return null;
+  const rawRolls = v.state.rolls ?? [];
+  if (!Array.isArray(rawRolls)) return null;
+  const rolls = rawRolls.map(parseRoll);
+  if (rolls.some((r) => r === null)) return null;
   if (
     !isRecord(you) ||
     (you.role !== 'dm' && you.role !== 'guest') ||
@@ -161,6 +267,7 @@ export function parseSnapshot(v: unknown): { rev: number; state: LiveState } | n
       participants: parsed.filter((p): p is LiveParticipant => p !== null),
       scene: sharedScene,
       presentation,
+      rolls: rolls.filter((r): r is Roll => r !== null),
     },
   };
 }

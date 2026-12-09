@@ -875,11 +875,194 @@ button.menu-item.danger-text:hover:not(:disabled) {
   margin: 0.75rem 1.25rem 0;
 }
 
-.table-main {
+.table-content {
   flex: 1;
   min-height: 0;
   display: flex;
+  position: relative;
+}
+
+.table-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
   flex-direction: column;
+}
+
+/* ---------- Dice tray (D49) ---------- */
+
+.dice-tray {
+  flex: none;
+  width: 21rem;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border-left: 1px solid var(--border);
+}
+
+.dice-tray-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.6rem 0.75rem 0 1rem;
+}
+
+.dice-tray-header h2 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.dice-form {
+  padding: 0.5rem 1rem 1rem;
+  border-bottom: 1px solid var(--border);
+}
+
+/* An input's natural width would otherwise widen the tray. */
+.dice-form > * {
+  min-width: 0;
+}
+
+.dice-quick {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.4rem;
+}
+
+.dice-quick button {
+  padding: 0.4rem 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.dice-input-row {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.dice-input-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.dice-audience .radio-label {
+  font-size: 0.9rem;
+}
+
+.dice-audience input {
+  min-height: 0;
+  accent-color: var(--accent);
+}
+
+.dice-empty {
+  padding: 1rem;
+}
+
+.roll-list {
+  list-style: none;
+  margin: 0;
+  padding: 0.75rem 1rem 1rem;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: grid;
+  align-content: start;
+  gap: 0.5rem;
+}
+
+.roll {
+  background: var(--surface-2);
+  border-radius: var(--radius);
+  padding: 0.5rem 0.75rem;
+}
+
+.roll-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.roll-audience {
+  color: var(--accent);
+}
+
+.roll-body {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.roll-total {
+  min-width: 2.5ch;
+  font-family: var(--font-display);
+  font-size: 1.6rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.roll-detail {
+  display: grid;
+  min-width: 0;
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+.die {
+  display: inline-block;
+  min-width: 1.7em;
+  margin: 0.1em 0.2em 0.1em 0;
+  padding: 0 0.25em;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.die[data-dropped='true'] {
+  color: var(--muted);
+  border-style: dashed;
+  text-decoration: line-through;
+}
+
+.roll-notice-region {
+  position: absolute;
+  right: 1rem;
+  bottom: 5.5rem;
+  z-index: 20;
+  pointer-events: none;
+}
+
+.roll-notice {
+  margin: 0;
+  padding: 0.5rem 0.85rem;
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 40%);
+}
+
+@media (max-width: 720px) {
+  /* On phones the tray is a sheet over the bottom of the table. */
+  .dice-tray {
+    position: absolute;
+    inset: auto 0 0;
+    z-index: 30;
+    width: auto;
+    max-height: 80%;
+    border-left: 0;
+    border-top: 1px solid var(--border-strong);
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    box-shadow: 0 -8px 24px rgb(0 0 0 / 45%);
+    /* The sheet scrolls as a whole, so the history stays reachable. */
+    overflow-y: auto;
+  }
+
+  .roll-list {
+    flex: none;
+    overflow: visible;
+  }
 }
 
 .lobby,

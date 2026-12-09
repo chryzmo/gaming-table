@@ -685,6 +685,16 @@ keeps its own tokens and visible area (D39, D41).
   a restart, which ends it). Not stored.
 - **Protocol.** `roll` is a new command and `rolls` a new snapshot field, so
   the version stays 3: older clients ignore rolls.
+- **Tray (M6 slice 2).** A "Dice" button in the top bar, for the DM and
+  players while the session is live, opens a tray docked beside the call (a
+  sheet over the bottom of the table on phones). Each participant opens it on
+  their own. Quick buttons add a d4–d100 to the expression, which can also be
+  typed. The audience is a choice of Everyone, Me and the game master, or
+  Only me; the DM has Everyone or Only me. The history, newest first, shows
+  each die, with dropped ones struck through. With the tray closed, someone
+  else's roll shows for a few seconds as a notice in the corner, and the
+  button gets a dot. Rolls already in the history when the page loads are not
+  announced.
 
 ## Notes for future managed hosting
 

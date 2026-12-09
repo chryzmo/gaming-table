@@ -5,6 +5,7 @@ import { SharedMapPanel } from './BattleMap.tsx';
 import { PresentationPanel } from './Presentation.tsx';
 import { LazyCallPanel as CallPanel } from './LazyCallPanel.tsx';
 import { DeviceCheck } from './DeviceCheck.tsx';
+import { useDiceTray } from './Dice.tsx';
 import { ImageIcon, MapIcon, PeopleIcon } from './icons.tsx';
 import { useLiveSession } from './live.ts';
 import { Popover } from './Popover.tsx';
@@ -98,6 +99,7 @@ function LiveGuestView({ session }: { session: GuestSession }) {
     setImageOpen(presentation !== null);
   }
   const imageButtonRef = useRef<HTMLButtonElement>(null);
+  const dice = useDiceTray(state, send);
 
   if (status === 'removed' || status === 'deleted' || status === 'not-allowed') {
     return (
@@ -168,6 +170,7 @@ function LiveGuestView({ session }: { session: GuestSession }) {
                 Map
               </button>
             )}
+            {dice.button}
             <Popover
               label={`Players here (${String(n)})`}
               buttonContent={
@@ -190,6 +193,8 @@ function LiveGuestView({ session }: { session: GuestSession }) {
             </Popover>
           </>
         }
+        dock={dice.dock}
+        overlay={dice.notice}
         notices={
           <>
             {banner}

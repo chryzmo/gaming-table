@@ -10,6 +10,8 @@ export function TableLayout({
   start,
   actions,
   notices,
+  dock,
+  overlay,
   children,
 }: {
   title: string;
@@ -21,6 +23,10 @@ export function TableLayout({
   actions?: ReactNode;
   /** Connection or other notices shown under the top bar. */
   notices?: ReactNode;
+  /** A panel docked beside the main area, e.g. the dice tray. */
+  dock?: ReactNode;
+  /** Shown over the main area's corner, e.g. a notice of someone's roll. */
+  overlay?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -34,7 +40,11 @@ export function TableLayout({
         {actions && <div className="table-bar-actions">{actions}</div>}
       </header>
       {notices}
-      <div className="table-main">{children}</div>
+      <div className="table-content">
+        <div className="table-main">{children}</div>
+        {dock}
+        {overlay}
+      </div>
     </div>
   );
 }

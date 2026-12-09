@@ -4,7 +4,8 @@ import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppRoutes } from './App.tsx';
 import type { Token } from './api.ts';
-import { closeRemoved, parseSnapshot, type LiveState } from './live.ts';
+import { addDie } from './Dice.tsx';
+import { closeRemoved, parseSnapshot, type LiveState, type Roll } from './live.ts';
 import { SessionProvider } from './session.tsx';
 
 /** Minimal stand-in for the browser WebSocket, driven by the test. */
@@ -749,5 +750,209 @@ describe('presentation', () => {
     expect(screen.queryByRole('region', { name: 'Presented image' })).not.toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Old Mill' })).toBeVisible();
     expect(screen.queryByRole('button', { name: /^Image/ })).not.toBeInTheDocument();
+  });
+});
+
+describe('dice', () => {
+  const roll = (id: string, roller: Roll['roller'], extra: Partial<Roll> = {}): Roll => ({
+    id,
+    at: '2026-12-09T20:00:00Z',
+    roller,
+    audience: 'public',
+    expression: '2d20kh1 + 5',
+    terms: [
+      {
+        sign: 1,
+        count: 2,
+        sides: 20,
+        keep: 1,
+        keepLowest: false,
+        value: 0,
+        dice: [
+          { value: 7, dropped: true },
+          { value: 17, dropped: false },
+        ],
+        total: 17,
+      },
+      {
+        sign: 1,
+        count: 0,
+        sides: 0,
+        keep: 0,
+        keepLowest: false,
+        value: 5,
+        dice: [],
+        total: 5,
+      },
+    ],
+    total: 22,
+    ...extra,
+  });
+  const me = { role: 'guest' as const, guestId: 'g1', displayName: 'Grog' };
+  const pike = { role: 'guest' as const, guestId: 'g2', displayName: 'Pike' };
+  const liveGuest = (rolls: Roll[]) =>
+    snapshot({
+      you: guestYou(true),
+      session: { live: true, startedAt: '2026-12-09T20:00:00Z' },
+      dmConnected: true,
+      participants: [{ guestId: 'g1', displayName: 'Grog' }],
+      rolls,
+    });
+
+  it('adds dice from the quick buttons to the expression', () => {
+    expect(addDie('', 20)).toBe('1d20');
+    expect(addDie('1d20', 20)).toBe('2d20');
+    expect(addDie('2d20 + 5', 20)).toBe('3d20 + 5');
+    expect(addDie('d20', 20)).toBe('2d20');
+    expect(addDie('2d20kh1', 20)).toBe('2d20kh1 + 1d20');
+    expect(addDie('1d6', 20)).toBe('1d6 + 1d20');
+    expect(addDie('1d6 + 1d20', 20)).toBe('1d6 + 2d20');
+    expect(addDie('1d6 - 1d20', 20)).toBe('1d6 - 1d20 + 1d20');
+    expect(addDie('1d20', 2)).toBe('1d20 + 1d2');
+    expect(addDie('1d2', 20)).toBe('1d2 + 1d20');
+    expect(addDie('d%', 100)).toBe('2d100');
+  });
+
+  it('parses rolls in snapshots, and rejects malformed ones', () => {
+    const good = liveGuest([roll('r1', me)]);
+    expect(parseSnapshot(good)?.state.rolls).toEqual([roll('r1', me)]);
+    // Older servers send none.
+    const old = snapshot({ you: guestYou(true) });
+    expect(parseSnapshot(old)?.state.rolls).toEqual([]);
+    for (const bad of [
+      { ...roll('r1', me), audience: 'everyone' },
+      { ...roll('r1', me), total: '22' },
+      { ...roll('r1', me), terms: [{ sign: 2 }] },
+      { ...roll('r1', me), roller: { role: 'admin' } },
+    ]) {
+      expect(parseSnapshot({ ...good, state: { ...good.state, rolls: [bad] } })).toBeNull();
+    }
+  });
+
+  async function atTheTable(rolls: Roll[] = []) {
+    mockServer({
+      'GET /api/auth/session': () => Response.json({ dm: null }),
+      'GET /api/play/c1/session': () => Response.json({ campaign: ref, guest: grog }),
+    });
+    const user = userEvent.setup();
+    renderAt('/play/c1');
+    await waitFor(() => {
+      expect(FakeSocket.instances).toHaveLength(1);
+    });
+    latest().open();
+    latest().receive(liveGuest(rolls));
+    return user;
+  }
+
+  it('rolls from the tray and shows the history with dropped dice', async () => {
+    const user = await atTheTable();
+    await user.click(screen.getByRole('button', { name: 'Dice' }));
+    const tray = screen.getByRole('complementary', { name: 'Dice' });
+    expect(within(tray).getByLabelText('Dice to roll')).toHaveFocus();
+    expect(within(tray).getByText('No rolls yet this session.')).toBeVisible();
+
+    await user.click(within(tray).getByRole('button', { name: 'Add a d20' }));
+    await user.click(within(tray).getByRole('button', { name: 'Add a d20' }));
+    await user.type(within(tray).getByLabelText('Dice to roll'), ' + 5');
+    await user.click(within(tray).getByRole('radio', { name: 'Me and the game master' }));
+    await user.click(within(tray).getByRole('button', { name: 'Roll' }));
+    const cmd = JSON.parse(latest().sent.at(-1) ?? '{}') as Record<string, unknown>;
+    expect(cmd).toMatchObject({ type: 'roll', expression: '2d20 + 5', audience: 'dm' });
+    expect(within(tray).getByRole('button', { name: 'Rolling…' })).toBeDisabled();
+
+    // The server's result arrives as a snapshot, then the reply.
+    latest().receive(liveGuest([roll('r1', me, { audience: 'dm' })]));
+    latest().receive({ type: 'result', requestId: cmd.requestId });
+    const item = within(tray).getByRole('listitem', { name: 'You rolled 2d20kh1 + 5: 22' });
+    expect(within(item).getByText('You and the game master')).toBeVisible();
+    expect(within(item).getByText('(dropped)')).toBeInTheDocument();
+    expect(await within(tray).findByRole('button', { name: 'Roll' })).toBeEnabled();
+
+    // An invalid expression explains why.
+    await user.clear(within(tray).getByLabelText('Dice to roll'));
+    await user.type(within(tray).getByLabelText('Dice to roll'), '500d6');
+    await user.click(within(tray).getByRole('button', { name: 'Roll' }));
+    latest().receive({
+      type: 'error',
+      requestId: latest().lastCommand().requestId,
+      code: 'invalid_expression',
+      message: 'invalid dice expression: at most 100 dice',
+    });
+    expect(await within(tray).findByRole('alert')).toHaveTextContent(
+      'Check the dice: at most 100 dice.',
+    );
+
+    // Escape closes the tray and returns focus to its button.
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('complementary', { name: 'Dice' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Dice' })).toHaveFocus();
+  });
+
+  it('notices other people’s rolls while the tray is closed, not earlier ones', async () => {
+    await atTheTable([roll('r0', pike, { expression: '1d4', total: 3 })]);
+    // History from before this page loaded is not news.
+    expect(screen.getByRole('button', { name: 'Dice' })).toBeVisible();
+    expect(screen.queryByText(/Pike rolled/)).not.toBeInTheDocument();
+
+    // Others' rolls are.
+    latest().receive(
+      liveGuest([roll('r0', pike, { expression: '1d4', total: 3 }), roll('r1', pike)]),
+    );
+    expect(screen.getByText('Pike rolled 2d20kh1 + 5: 22')).toBeVisible();
+    const button = screen.getByRole('button', { name: 'Dice (new rolls)' });
+    expect(button).toHaveAttribute('data-unseen', 'true');
+
+    // Your own are not.
+    const user = userEvent.setup();
+    await user.click(button);
+    expect(screen.getByRole('button', { name: 'Dice' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByText('Pike rolled 2d20kh1 + 5: 22', { selector: 'p' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Close dice' }));
+    latest().receive(
+      liveGuest([
+        roll('r0', pike, { expression: '1d4', total: 3 }),
+        roll('r1', pike),
+        roll('r2', me),
+      ]),
+    );
+    expect(screen.getByRole('button', { name: 'Dice' })).toHaveAttribute('data-unseen', 'false');
+  });
+
+  it('offers the DM everyone or only themselves', async () => {
+    mockServer({
+      'GET /api/auth/session': () => Response.json({ dm: { id: 'dm1', username: 'alice' } }),
+      'GET /api/campaigns/c1': () =>
+        Response.json({
+          ...ref,
+          createdAt: '2026-12-07T00:00:00Z',
+          updatedAt: '2026-12-07T00:00:00Z',
+        }),
+    });
+    const user = userEvent.setup();
+    renderAt('/campaigns/c1/table');
+    await waitFor(() => {
+      expect(FakeSocket.instances.length).toBeGreaterThan(0);
+    });
+    latest().open();
+    latest().receive(snapshot({ you: { role: 'dm', admitted: true }, dmConnected: true }));
+    // Not before the session starts.
+    expect(screen.queryByRole('button', { name: 'Dice' })).not.toBeInTheDocument();
+    latest().receive(
+      snapshot({
+        you: { role: 'dm', admitted: true },
+        dmConnected: true,
+        session: { live: true, startedAt: '2026-12-09T20:00:00Z' },
+        rolls: [roll('r1', pike, { audience: 'dm' })],
+      }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Dice' }));
+    const tray = screen.getByRole('complementary', { name: 'Dice' });
+    expect(
+      within(tray)
+        .getAllByRole('radio')
+        .map((r) => r.getAttribute('value')),
+    ).toEqual(['public', 'private']);
+    const item = within(tray).getByRole('listitem', { name: 'Pike rolled 2d20kh1 + 5: 22' });
+    expect(within(item).getByText('Only you and them')).toBeVisible();
   });
 });
