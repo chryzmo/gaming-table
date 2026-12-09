@@ -29,10 +29,10 @@ All criteria below are mandatory and initially unverified. Record evidence (comm
 - [x] Players can move visible tokens and see synchronized final positions. (Multi-client E2E.) *Evidence: M3 slice 3, 2026-12-08: `web/e2e/tokens.spec.ts` (DM and two players in separate browsers: mouse drag and keyboard moves reach everyone, hidden tokens absent from players' pages, positions recovered after a reload); `internal/session/tokens_test.go` (hidden-token filtering, image access, invalid and concurrent moves, persistence). Chromium only; other browsers in M7.*
 - [x] The DM can resize and reposition a rectangular visibility window. (E2E and filtering tests.) *Evidence: M4 slices 1–2, 2026-12-09: `web/e2e/visibility.spec.ts` (DM and a player in separate browsers: the DM creates, moves by keyboard and resizes by mouse the area; the player's map is clipped to it, tokens outside never reach the player's page, the player cannot push a token past its edge, revealing the whole map and a reload behave); `internal/session/visibility_test.go` (what players receive, fetch and may move; authorization). Chromium only; other browsers in M7.*
 - [x] The DM can present a static image without interrupting audio. (Real media test.) *Evidence: M4 slice 3, 2026-12-09: `web/e2e/presentation.spec.ts` (a DM and a player through a real LiveKit: conversation → shared map → presented image → the player closing and reopening it → back to the map → conversation; incoming audio on both sides never paused for 1 s, with the same audio tracks, peer connections and `<audio>` elements throughout); `internal/session/presentation_test.go` (who may present, what guests receive and fetch). Chromium only; other browsers in M7.*
-- [ ] Participants can roll generic dice expressions and see authorized results. (Unit and multi-client integration.)
+- [x] Participants can roll generic dice expressions and see authorized results. (Unit and multi-client integration.) *Evidence: M6, 2026-12-09: `internal/dice` (parser bounds and malformed input, keep-highest/lowest, uniformity, fuzzing); `internal/session/dice_test.go` (each audience reaches exactly its recipients across connections, history on reconnect, limits); `web/e2e/dice.spec.ts` (a DM and two players in separate browsers). Chromium only; other browsers in M7.*
 - [ ] Campaign state survives application restarts. (Integration and restore drill.) *Partial (M5 slice 3, 2026-12-09): `cmd/gaming-table/restart_test.go` restarts the real server twice on the same data directory: campaigns, scenes, visible areas, tokens of every kind, images (byte for byte), the invitation and players are kept, DMs and players stay signed in, a live session then runs on the restored data, and a token moved during it keeps its position; `internal/storage/upgrade_test.go` upgrades a database from every earlier schema version without losing or changing a row. Restore drill pending (M7).*
 - [x] Disconnected participants can reconnect and recover current state. (Network interruption tests.) *Evidence: M7 slice 1, 2026-12-09: `web/e2e/reconnect.spec.ts` (a DM and a player each reach the server through a TCP relay the test cuts, dropping connections without a close frame and refusing new ones: while the player is cut off the DM moves a token, narrows the visible area, presents an image and rolls public and private dice; back online the player sees all of it and nothing hidden, the DM lists them again and the call works; then the DM is cut off, the session stays live, the player is told and keeps moving tokens and rolling, and the DM recovers it all; repeated 3 times); `internal/session/reconnect_test.go` (abrupt disconnects of a player and of the DM; a peer that stops answering pings is dropped promptly, checked to fail without the fix). Losing the media path itself (the LiveKit client reconnecting after a real network loss) is not simulated: manual check on a real network (D50). Chromium only; other browsers in M7.*
-- [ ] Guests cannot access other campaigns or unpublished assets. (Negative HTTP, WebSocket and media authorization tests.) *Partial: HTTP and WebSocket campaign isolation tested (M1); media tokens and LiveKit-side enforcement tested (M2 slice 1); assets: DM-only library access tested (M3 slice 1); guests fetch only the map shared in a live session, losing access when sharing stops, the session ends or they are removed (M3 slice 2, HTTP and multi-browser tests); hidden tokens and their images never reach guests (M3 slice 3), nor tokens outside the visibility window (M4 slice 1); guests fetch a presented image only while it is presented, and never another DM's image (M4 slice 3).*
+- [ ] Guests cannot access other campaigns or unpublished assets. (Negative HTTP, WebSocket and media authorization tests.) *Partial: HTTP and WebSocket campaign isolation tested (M1); media tokens and LiveKit-side enforcement tested (M2 slice 1); assets: DM-only library access tested (M3 slice 1); guests fetch only the map shared in a live session, losing access when sharing stops, the session ends or they are removed (M3 slice 2, HTTP and multi-browser tests); hidden tokens and their images never reach guests (M3 slice 3), nor tokens outside the visibility window (M4 slice 1); guests fetch a presented image only while it is presented, and never another DM's image (M4 slice 3); dice rolls reach only their audience, with no trace of others' private rolls, not even in snapshot revisions (M6).*
 - [ ] No mandatory paid services, telemetry or external accounts are required. (Configuration/dependency audit and self-hosted deployment.)
 - [ ] Bundled artwork has documented redistribution and commercial-use rights. (Asset manifest audit.) *Partial (M3 slice 4, 2026-12-08): the twelve starter token silhouettes are original CC0 work (D44), listed with the favicon in the asset manifest in [DEPENDENCIES.md](DEPENDENCIES.md); `internal/tabletop/tokens_test.go` and `web/src/tokens.test.ts` keep the bundled files and the server's and client's lists in step, and keep the files inert. Final audit of everything bundled at release (M7).*
 
@@ -184,3 +184,40 @@ Design for eight participants and six-hour sessions; the approved release gate i
   - A scene or image shown before the session is held in memory: a server restart forgets it, as it ends live sessions.
   - Backup and restore are documented only as a volume copy in the remote install guide; the restore drill is M7.
   - Duplicating a scene is not offered.
+
+### M6: Dice (2026-12-09)
+- **Delivered in three slices:**
+  - PR #26: dice on the server (parser, rolls, audiences, history);
+  - PR #27: the dice tray for the DM and players;
+  - branch `m6/evidence`: this evidence.
+
+  Design record: D49 in [DECISIONS.md](DECISIONS.md).
+- **Environment:** as M4 (native Windows 11, Docker Desktop for LiveKit); CI runs on Linux for every PR.
+- **Exit criteria:**
+  - **Parser bounds:** `internal/dice/dice_test.go`:
+    - valid expressions and their canonical forms;
+    - 31 refused inputs with their reasons: each bound (length, terms, dice, sides, modifiers, keep), malformed and injection-like strings, a NUL byte, full-width digits, and spaces joining numbers.
+
+    `FuzzParse` checks that whatever is accepted is within bounds, that its canonical form parses to itself, and that every roll's total is within the expression's range. It ran for 120 s on 2026-12-09 with 8.9 million inputs and no failures.
+  - **Rolls:**
+    - keep-highest and keep-lowest, ties included;
+    - negative terms;
+    - `crypto/rand` results: a chi-squared check on 60,000 d6, and every face of a d1000 coming up.
+  - **Audience tests:** `internal/session/dice_test.go`:
+    - public rolls reach everyone admitted;
+    - `dm` rolls reach the roller and the DM;
+    - private rolls reach the roller only, not even the DM, in every tab of that guest;
+    - a bystander receives no snapshot for others' hidden rolls: revisions count per connection, so they reveal nothing either;
+    - rolls only during a live session; 20 per participant per minute across tabs; a removed guest can't roll.
+
+    `web/e2e/dice.spec.ts` does the same through the browser, with a DM and two players. Hidden rolls are absent from the other pages' HTML.
+  - **History tests:**
+    - each participant recovers what they may see on reconnect (Go) and on reload (E2E);
+    - the history is capped at the last 100 rolls and cleared when the session ends;
+    - it is not stored.
+- **Automated checks:** see each PR.
+- **Upgrade:** M6 adds no migration.
+- **Status:** M6's exit criteria are demonstrated. Known limitations:
+  - E2E covers Chromium only; other browsers in M7.
+  - Dice history is lost on restart, by design (session-only, ARCHITECTURE).
+  - The tray's open state and audience choice are not remembered across reloads.
