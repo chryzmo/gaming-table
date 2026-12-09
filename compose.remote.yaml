@@ -4,8 +4,8 @@
 #
 #   COMPOSE_FILE=compose.yaml:compose.remote.yaml
 #
-# Step-by-step guide: docs/REMOTE-INSTALL.md. Production hardening (TURN over
-# TLS on 443, backups, upgrades) follows in M7.
+# Step-by-step guide, including backups and upgrades: docs/REMOTE-INSTALL.md.
+# Images are pinned by digest and kept current by Dependabot (D51).
 #
 # All services use the host's network, as LiveKit recommends: WebRTC and TURN
 # relaying don't work reliably through Docker's port mapping. Only these ports
@@ -16,7 +16,7 @@
 
 services:
   caddy:
-    image: caddy:2.11.9
+    image: caddy:2.11.9@sha256:05d7be1eb161002c57802c6e55758fb833decec4de0ad085a91306d42c7dba41
     restart: unless-stopped
     network_mode: host
     depends_on:

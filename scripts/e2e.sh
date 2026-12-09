@@ -12,7 +12,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-image="livekit/livekit-server:v1.13.11"
+# The same pinned LiveKit image as the Compose stack (kept current by Dependabot).
+image="$(sed -n 's/^ *image: *\(livekit\/livekit-server:.*\)$/\1/p' compose.yaml)"
+[[ -n "$image" ]] || { echo "e2e: LiveKit image not found in compose.yaml" >&2; exit 1; }
 name="gt-e2e-livekit-$$"
 port="${GT_E2E_LIVEKIT_PORT:-7890}"
 app_port="${GT_E2E_PORT:-4180}"

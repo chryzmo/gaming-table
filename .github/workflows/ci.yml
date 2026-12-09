@@ -126,8 +126,10 @@ jobs:
           # The remote install renders, and its Caddyfile is valid.
           GT_DOMAIN=table.example.com GT_LIVEKIT_NODE_IP=203.0.113.10 \
             docker compose -f compose.yaml -f compose.remote.yaml config --quiet
+          # The pinned image from the remote install (kept current by Dependabot).
+          caddy_image="$(sed -n 's/^ *image: *\(caddy:.*\)$/\1/p' compose.remote.yaml)"
           docker run --rm -e GT_DOMAIN=table.example.com \
-            -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2.11.9 \
+            -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" "$caddy_image" \
             caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
       - name: Compose smoke test
         run: |
