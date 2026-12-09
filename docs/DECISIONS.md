@@ -628,6 +628,26 @@ management (PRODUCT).
   component stays mounted while the stage switches between conversation,
   map and image.
 
+**D47. Preparing scenes from the campaign page (2026-12-09).** Scenes are
+prepared outside the table, with or without a session (M5).
+- **Where.** The campaign page lists the campaign's scenes in a "Scenes" card.
+  Each scene, and "Prepare scenes", opens a full-screen page
+  (`/campaigns/:id/scenes`) with the same scene editor as the table: new
+  scene, rename, delete, tokens, the visibility window, and showing a scene to
+  players. No call is joined there, so the DM can prepare in the middle of the
+  week without being seen as present. Opening a scene from the list selects
+  it.
+- **No second editor.** The page reuses the table's map panel over REST, and
+  the live connection for showing scenes, so the two cannot drift apart.
+  Duplicating a scene and a separate preparation area beyond the campaign
+  page are out of scope unless asked for.
+- **Kept while shown.** What the DM shows before the session (a scene or an
+  image) is held in memory by the campaign's room. The room used to be
+  dropped once nobody was connected and the session was not live, so moving
+  from this page to the table, or reloading, lost it. The room is now kept
+  while it shows something, and dropped once nothing is shown and nobody is
+  connected. Still not stored: a server restart forgets it (as in D46).
+
 ## Notes for future managed hosting
 
 Recorded 2026-12-08 at the maintainer's request; not scheduled. ARCHITECTURE

@@ -228,6 +228,14 @@ a:hover {
   font-size: 1.1rem;
 }
 
+.scene-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.35rem;
+}
+
 .prep-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
@@ -312,14 +320,14 @@ button.large {
   font-size: 1rem;
 }
 
-button.secondary {
+:is(button, .button).secondary {
   background: var(--surface-2);
   border-color: var(--border);
   color: var(--text);
   font-weight: 500;
 }
 
-button.secondary:hover:not(:disabled) {
+:is(button, .button).secondary:hover:not(:disabled) {
   background: var(--border);
   border-color: var(--border-strong);
   color: var(--text);

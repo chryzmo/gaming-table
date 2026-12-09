@@ -297,11 +297,21 @@ func (h *Hub) leave(c *client) {
 	}
 	delete(r.clients, c)
 	h.active.Done()
-	if len(r.clients) == 0 && !r.live {
-		delete(h.rooms, c.campaignID)
+	if h.dropIfIdle(c.campaignID, r) {
 		return
 	}
 	h.changed(r)
+}
+
+// dropIfIdle forgets an empty room unless it holds something to keep: a scene
+// or image the DM showed before starting must survive the DM moving between
+// pages, when one connection closes before the next opens. Caller holds h.mu.
+func (h *Hub) dropIfIdle(campaignID string, r *room) bool {
+	if len(r.clients) > 0 || r.live || r.scene != nil || r.presentation != nil {
+		return false
+	}
+	delete(h.rooms, campaignID)
+	return true
 }
 
 // start makes the session live, admitting everyone waiting (D19). Starting a
@@ -455,10 +465,12 @@ func (h *Hub) stopPresenting(campaignID string) {
 func (h *Hub) AssetDeleted(dmID, assetID string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	for _, r := range h.rooms {
+	for id, r := range h.rooms {
 		if r.presentation != nil && r.presentation.AssetID == assetID && r.presenterDM == dmID {
 			r.clearPresentation()
-			h.changed(r)
+			if !h.dropIfIdle(id, r) {
+				h.changed(r)
+			}
 		}
 	}
 }
@@ -479,7 +491,9 @@ func (h *Hub) SceneDeleted(campaignID, sceneID string) {
 	defer h.mu.Unlock()
 	if r := h.rooms[campaignID]; r != nil && r.scene != nil && r.scene.ID == sceneID {
 		r.clearScene()
-		h.changed(r)
+		if !h.dropIfIdle(campaignID, r) {
+			h.changed(r)
+		}
 	}
 }
 
@@ -573,6 +587,7 @@ func (h *Hub) CampaignDeleted(campaignID string) {
 		for c := range r.clients {
 			c.close(CloseCampaignDeleted, "campaign deleted")
 		}
+		h.dropIfIdle(campaignID, r)
 	}
 }
 
