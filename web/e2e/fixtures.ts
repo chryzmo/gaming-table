@@ -1,4 +1,5 @@
-import { expect, type Page } from '@playwright/test';
+import { crc32, deflateSync } from 'node:zlib';
+import { expect, type Browser, type Page } from '@playwright/test';
 
 /** DM accounts created by the Playwright web server command (see playwright.config.ts). */
 // Throwaway credential for a disposable test database. When testing a real
@@ -51,3 +52,59 @@ export async function removeAtTable(page: Page, name: string) {
   await page.getByRole('button', { name: `Remove ${name}` }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Remove player' }).click();
 }
+
+/** A plain w×h grey PNG. */
+export function makePNG(w: number, h: number): Buffer {
+  const chunk = (type: string, data: Buffer) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    const body = Buffer.concat([Buffer.from(type, 'latin1'), data]);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(body));
+    return Buffer.concat([len, body, crc]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 0; // greyscale
+  const rows = Buffer.alloc((w + 1) * h, 0x80);
+  for (let y = 0; y < h; y++) rows[y * (w + 1)] = 0; // filter: none
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', ihdr),
+    chunk('IDAT', deflateSync(rows)),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+// Harmless LiveKit messages when a page closes; see waiting-room.spec.ts.
+const livekitTeardownNoise =
+  /^(DataChannel error on \w+: User-Initiated Abort|publisher data channel '\w+' closed unexpectedly)/;
+
+export async function joinAs(browser: Browser, link: string, name: string) {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const errors: string[] = [];
+  page.on('console', (m) => {
+    if (m.type() === 'error' && !livekitTeardownNoise.test(m.text())) errors.push(m.text());
+  });
+  await page.goto(link);
+  await page.getByLabel('Your display name').fill(name);
+  await page.getByRole('button', { name: 'Join the table' }).click();
+  return { context, page, errors };
+}
+
+/** A token's centre in map pixels, from its element's position and size. */
+export const tokenCentre = (page: Page, name: string) =>
+  page
+    .getByRole('list', { name: 'Tokens' })
+    .getByRole('button', { name, exact: true })
+    .locator('xpath=..')
+    .evaluate((li: HTMLElement) => {
+      const size = parseFloat(li.style.width);
+      return {
+        x: Math.round(parseFloat(li.style.left) + size / 2),
+        y: Math.round(parseFloat(li.style.top) + size / 2),
+      };
+    });

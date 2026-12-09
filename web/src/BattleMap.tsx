@@ -101,6 +101,7 @@ export function SharedMapPanel({
         width={scene.map.width}
         height={scene.map.height}
         label={`Battle map: ${scene.name}`}
+        visibleArea={scene.visibility}
       >
         {(scale) => (
           <TokenLayer
@@ -108,6 +109,7 @@ export function SharedMapPanel({
             tokens={scene.tokens}
             mapWidth={scene.map.width}
             mapHeight={scene.map.height}
+            bounds={scene.visibility}
             scale={scale}
             onMove={onMove}
           />
@@ -318,6 +320,13 @@ export function DMMapPanel({
         scene={viewing}
         liveTokens={isShared ? shared.tokens : null}
         move={move}
+        onSceneChange={(changed) => {
+          setState((st) =>
+            st.status === 'ready'
+              ? { ...st, scenes: st.scenes.map((s) => (s.id === changed.id ? changed : s)) }
+              : st,
+          );
+        }}
       />
     );
   }

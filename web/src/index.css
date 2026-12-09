@@ -1426,6 +1426,99 @@ button.pick[aria-pressed='true']:hover:not(:disabled) {
 
 /* ---------- Tokens (sized in map pixels; outlines and labels in screen pixels) ---------- */
 
+/* The DM's view of the visible area (D45): the rest of the map is dimmed by
+   a shadow wide enough to cover it, which takes no pointer events. */
+.vis-frame {
+  --px: calc(1px / var(--map-scale, 1));
+
+  position: absolute;
+  pointer-events: none;
+  outline: calc(2 * var(--px)) dashed var(--accent);
+  box-shadow: 0 0 0 calc(var(--vis-spread) * 1px) rgb(0 0 0 / 55%);
+}
+
+.vis-frame[data-editing] {
+  outline-style: solid;
+}
+
+button.vis-move {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: rgb(227 168 87 / 8%);
+  cursor: move;
+  pointer-events: auto;
+}
+
+button.vis-move:hover:not(:disabled) {
+  background: rgb(227 168 87 / 14%);
+}
+
+button.vis-move:focus-visible {
+  outline: calc(3 * var(--px)) solid var(--text);
+  outline-offset: calc(-3 * var(--px));
+}
+
+button.vis-handle {
+  position: absolute;
+  width: calc(16 * var(--px));
+  height: calc(16 * var(--px));
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: calc(2 * var(--px)) solid var(--on-accent);
+  border-radius: 50%;
+  background: var(--accent);
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+}
+
+button.vis-handle:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+button.vis-handle:focus-visible {
+  outline: calc(3 * var(--px)) solid var(--text);
+  outline-offset: calc(2 * var(--px));
+}
+
+.vis-handle[data-part='nw'] {
+  top: 0;
+  left: 0;
+  cursor: nwse-resize;
+}
+
+.vis-handle[data-part='ne'] {
+  top: 0;
+  left: 100%;
+  cursor: nesw-resize;
+}
+
+.vis-handle[data-part='sw'] {
+  top: 100%;
+  left: 0;
+  cursor: nesw-resize;
+}
+
+.vis-handle[data-part='se'] {
+  top: 100%;
+  left: 100%;
+  cursor: nwse-resize;
+}
+
+@media (pointer: coarse) {
+  button.vis-handle {
+    width: calc(28 * var(--px));
+    height: calc(28 * var(--px));
+  }
+}
+
 .token-layer {
   list-style: none;
   margin: 0;
@@ -1604,6 +1697,14 @@ button.token-button:focus-visible,
   min-height: 2.25rem;
   padding: 0 0.75rem;
   font-size: 0.9rem;
+}
+
+/* Toggles such as "Adjust visible area" while on. */
+.map-tools button.secondary[aria-pressed='true'],
+.map-tools button.secondary[aria-pressed='true']:hover:not(:disabled) {
+  background: var(--text);
+  border-color: var(--text);
+  color: var(--bg);
 }
 
 .map-tools .hint,

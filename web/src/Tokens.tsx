@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
-import { campaignAssetFileURL, tokenArtURL, type Token } from './api.ts';
+import { campaignAssetFileURL, tokenArtURL, type Rect, type Token } from './api.ts';
 
 /** Up to two initials of a token label, e.g. "Goblin Archer" → "GA". */
 export function tokenInitials(label: string): string {
@@ -9,9 +9,12 @@ export function tokenInitials(label: string): string {
   return (first + second).toUpperCase();
 }
 
-/** Clamps a centre to the map, as the server requires. */
-export function clampToMap(x: number, y: number, width: number, height: number) {
-  return { x: Math.min(width, Math.max(0, x)), y: Math.min(height, Math.max(0, y)) };
+/** Clamps a centre to a rectangle (the map, or for players the visible area), as the server requires. */
+export function clampTo(x: number, y: number, r: Rect) {
+  return {
+    x: Math.min(r.x + r.width, Math.max(r.x, x)),
+    y: Math.min(r.y + r.height, Math.max(r.y, y)),
+  };
 }
 
 // Pointer travel (screen pixels) below which a press is a click, not a drag.
@@ -41,6 +44,7 @@ export function TokenLayer({
   tokens,
   mapWidth,
   mapHeight,
+  bounds = null,
   scale,
   onMove,
   selectedId = null,
@@ -50,6 +54,8 @@ export function TokenLayer({
   tokens: Token[];
   mapWidth: number;
   mapHeight: number;
+  /** Where tokens may be moved, if not the whole map: the players' visible area. */
+  bounds?: Rect | null;
   /** Screen pixels per map pixel. */
   scale: number;
   onMove: (id: string, x: number, y: number) => Promise<void>;
@@ -60,11 +66,22 @@ export function TokenLayer({
   // Local positions of tokens being dragged or awaiting the server.
   const [local, setLocal] = useState<Record<string, { x: number; y: number }>>({});
   const drag = useRef<Drag | null>(null);
-  const keyTimer = useRef<{ id: string; timer: ReturnType<typeof setTimeout> } | null>(null);
+  const area = bounds ?? { x: 0, y: 0, width: mapWidth, height: mapHeight };
+  const keyTimer = useRef<{
+    id: string;
+    timer: ReturnType<typeof setTimeout>;
+    send: () => void;
+  } | null>(null);
 
+  // A keyboard move still waiting to be sent is sent now rather than lost,
+  // e.g. when the DM shows the scene to players straight after it.
   useEffect(
     () => () => {
-      if (keyTimer.current) clearTimeout(keyTimer.current.timer);
+      const pending = keyTimer.current;
+      if (!pending) return;
+      clearTimeout(pending.timer);
+      keyTimer.current = null;
+      pending.send();
     },
     [],
   );
@@ -133,12 +150,7 @@ export function TokenLayer({
                 const dy = e.clientY - d.startY;
                 if (!d.moved && Math.hypot(dx, dy) < dragThreshold) return;
                 d.moved = true;
-                const p = clampToMap(
-                  d.fromX + dx / scale,
-                  d.fromY + dy / scale,
-                  mapWidth,
-                  mapHeight,
-                );
+                const p = clampTo(d.fromX + dx / scale, d.fromY + dy / scale, area);
                 setLocal((l) => ({ ...l, [t.id]: p }));
               }}
               onPointerUp={(e) => {
@@ -150,11 +162,10 @@ export function TokenLayer({
                   onSelect?.(selectedId === t.id ? null : t.id);
                   return;
                 }
-                const p = clampToMap(
+                const p = clampTo(
                   d.fromX + (e.clientX - d.startX) / scale,
                   d.fromY + (e.clientY - d.startY) / scale,
-                  mapWidth,
-                  mapHeight,
+                  area,
                 );
                 setLocal((l) => ({ ...l, [t.id]: p }));
                 commit(t.id, p.x, p.y);
@@ -188,15 +199,19 @@ export function TokenLayer({
                 }
                 e.preventDefault();
                 e.stopPropagation();
-                const p = clampToMap(pos.x + dir[0], pos.y + dir[1], mapWidth, mapHeight);
+                const p = clampTo(pos.x + dir[0], pos.y + dir[1], area);
                 setLocal((l) => ({ ...l, [t.id]: p }));
                 if (keyTimer.current) clearTimeout(keyTimer.current.timer);
+                const send = () => {
+                  commit(t.id, p.x, p.y);
+                };
                 keyTimer.current = {
                   id: t.id,
                   timer: setTimeout(() => {
                     keyTimer.current = null;
-                    commit(t.id, p.x, p.y);
+                    send();
                   }, keyCommitDelay),
+                  send,
                 };
               }}
             >
