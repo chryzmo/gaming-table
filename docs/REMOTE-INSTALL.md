@@ -3,10 +3,11 @@
 How to run Gaming Table on a server of your own, reachable by players anywhere,
 with HTTPS and voice/video.
 
-**Status:** this is the test deployment for M2's real-network test and early
-adopters. It is not production-hardened yet. M7 adds TURN over TLS on port 443
-(for networks that block all UDP), backups, upgrades and monitoring. Examples
-use `table.example.com` and `203.0.113.10`; replace them with your own.
+**Status:** for early adopters, ahead of the first release. Images are built
+on your server from the source, from base images pinned by digest. Not yet
+validated on a clean host (M7). TURN over TLS on port 443, for networks that
+block all UDP, is not available yet. Examples use `table.example.com` and
+`203.0.113.10`; replace them with your own.
 
 ## What you need
 
@@ -86,19 +87,73 @@ Open `https://table.example.com` and sign in.
 |---|---|
 | Logs | `docker compose logs -f` (or `logs caddy`, `logs livekit`, `logs app`) |
 | Stop (data is kept) | `make down` |
-| Update | `git pull && make up` |
+| Upgrade | Back up, then `git pull && make up` (see [Upgrade](#upgrade)) |
 | Accounts | `docker compose exec app /app/gaming-table dm list` (also `create`, `disable`, `enable`, `reset-password`) |
 
-**Data** lives in Docker volumes: `gaming-table_app-data` holds accounts,
-campaigns and uploaded images, and `gaming-table_caddy-data` holds certificates. Proper backups
-arrive in M7. Until then, stop the stack and copy the app data:
+## Back up and restore
+
+Everything that matters is in the `gaming-table_app-data` volume: accounts,
+campaigns, scenes, invitations and uploaded images. Back it up before every
+upgrade, and regularly (for example weekly, or after preparing a session).
+`.env` holds the voice/video credentials; keep a copy of it somewhere safe as
+well. Certificates (`gaming-table_caddy-data`) need no backup: Caddy obtains
+new ones.
+
+**Back up.** Stop the stack so the database is not being written, copy the
+volume to a dated archive, and start again. Players in a session are
+disconnected for the minute this takes.
+
+```sh
+mkdir -p ~/gaming-table-backups
+make down
+docker run --rm -v gaming-table_app-data:/data:ro -v ~/gaming-table-backups:/backup \
+  busybox:1.37 tar czf "/backup/gaming-table-$(date +%Y%m%d-%H%M).tgz" -C /data .
+make up
+```
+
+Copy the archive off the server (for example with `scp`). A backup that only
+exists on the server is lost with it. Archives contain password hashes and
+every uploaded image: store them as privately as the server itself.
+
+**Restore.** This replaces everything in the volume with the archive's
+contents. Anything created since the backup is lost. Replace the file name
+with your archive's.
 
 ```sh
 make down
-docker run --rm -v gaming-table_app-data:/data -v "$PWD":/backup busybox \
-  tar czf /backup/app-data.tgz -C /data .
+docker run --rm -v gaming-table_app-data:/data -v ~/gaming-table-backups:/backup busybox:1.37 \
+  sh -c 'find /data -mindepth 1 -delete && tar xzf /backup/gaming-table-20261209-1830.tgz -C /data'
 make up
 ```
+
+Restore with the version of Gaming Table that made the backup, or a newer
+one: a newer version upgrades the data when it starts. An older version
+refuses to start on newer data rather than damage it.
+
+*The restore drill (restoring onto a fresh server and checking everything
+came back) is pending; it is part of the M7 release validation.*
+
+## Upgrade
+
+Upgrades keep your data. The application upgrades its database when it
+starts; there is no downgrade, so back up first.
+
+```sh
+# 1. Back up (see above).
+# 2. Fetch the new version:
+git pull
+# 3. Rebuild and restart:
+make up
+```
+
+Then check `docker compose logs app` for errors and open the site. There are
+no tagged releases yet: `git pull` follows the main branch. Note the current
+commit before pulling (`git rev-parse HEAD`). If an upgrade goes wrong, go
+back to it (`git checkout <that commit>`), restore the backup taken in step 1
+and run `make up`.
+
+Upgrades end live sessions: players reconnect by themselves and the DM
+starts the session again. Prefer a time when nobody is playing.
 
 ## Troubleshooting
 

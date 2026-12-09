@@ -713,6 +713,29 @@ presentation, dice history) while participants come and go.
   call is therefore not cut in automated tests: the LiveKit client's own
   reconnection after a real network loss is a manual check.
 
+**D51. Production hardening (M7, 2026-12-09).**
+- **Pinned images.** Every third-party image is pinned by tag and digest
+  (multi-architecture index, amd64 and arm64): the Dockerfile's base images
+  (`node:24-alpine`, `golang:1.27-alpine`,
+  `gcr.io/distroless/static-debian13:nonroot`) and the Compose services
+  (`livekit/livekit-server:v1.13.11`, `caddy:2.11.9`). An install builds what
+  was tested, even if a tag is moved. `scripts/e2e.sh` and CI read the
+  LiveKit and Caddy images from the Compose files, so there is one place to
+  update. The backup guide names `busybox:1.37`, a one-off tool, by tag only.
+- **Dependabot** (`.github/dependabot.yml`) opens weekly pull requests for Go
+  modules, npm, the Dockerfile, the Compose files and GitHub Actions, with
+  minor and patch updates grouped per ecosystem. Each goes through CI and
+  review; none merges automatically. It is a GitHub feature of the
+  repository, not something installations depend on.
+- **HSTS** was already sent by Caddy (`max-age` one year, D28's remote
+  install). `includeSubDomains` and preload are left out: they would affect an
+  operator's other subdomains.
+- **Operations guide.** `docs/REMOTE-INSTALL.md` now covers backup (stop,
+  archive the data volume, start; keep `.env`), restore and upgrade (back up,
+  `git pull`, `make up`; the database upgrades itself on start, and an older
+  build refuses newer data). The commands were checked on throwaway volumes;
+  the restore drill on a fresh host is part of the M7 release validation.
+
 ## Notes for future managed hosting
 
 Recorded 2026-12-08 at the maintainer's request; not scheduled. ARCHITECTURE
