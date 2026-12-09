@@ -1,12 +1,33 @@
 import { crc32 } from 'node:zlib';
 import { expect, test } from '@playwright/test';
-import { e2eDM, e2eOtherDM, signIn, uniqueName } from './fixtures.ts';
+import { e2eDM, e2eOtherDM, goToTable, signIn, uniqueName } from './fixtures.ts';
 
 // A 2×2 PNG.
 const tinyPNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGP4z8DAwMDAwMDAAAAdAAEi3H8BAAAAAElFTkSuQmCC',
   'base64',
 );
+
+/** Two pages of different sizes; page one paints a solid red map. */
+function makePDF(): Buffer {
+  const paint = '1 0 0 rg 0 0 240 160 re f\n';
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 240 160] /Contents 5 0 R >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 50 50] >>',
+    `<< /Length ${String(paint.length)} >>\nstream\n${paint}endstream`,
+  ];
+  let pdf = '%PDF-1.4\n';
+  const offsets = objects.map((obj, i) => {
+    const offset = pdf.length;
+    pdf += `${String(i + 1)} 0 obj\n${obj}\nendobj\n`;
+    return `${String(offset).padStart(10, '0')} 00000 n \n`;
+  });
+  return Buffer.from(
+    `${pdf}xref\n0 6\n0000000000 65535 f \n${offsets.join('')}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${String(pdf.length)}\n%%EOF\n`,
+  );
+}
 
 function pngChunk(type: string, data: Buffer): Buffer {
   const len = Buffer.alloc(4);
@@ -108,4 +129,68 @@ test('a DM uploads images privately; metadata is removed', async ({ browser }) =
     await otherContext.close();
     await anonContext.close();
   }
+});
+
+test('the DM imports a PDF map from the live table without closing its WebSocket', async ({
+  page,
+}) => {
+  let sockets = 0;
+  let closed = 0;
+  page.on('websocket', (ws) => {
+    if (!new URL(ws.url()).pathname.endsWith('/live')) return;
+    sockets++;
+    ws.on('close', () => closed++);
+  });
+  await signIn(page, e2eDM);
+  const campaign = uniqueName('Library at the table');
+  await page.getByLabel('New campaign name').fill(campaign);
+  await page.getByRole('button', { name: 'Create campaign' }).click();
+  await page.getByRole('link', { name: campaign }).click();
+  await goToTable(page);
+  await page.getByRole('button', { name: 'Start session' }).click();
+  await expect(page.getByRole('button', { name: 'End session' })).toBeVisible();
+  const location = page.url();
+  const before = { sockets, closed };
+  expect(before.sockets - before.closed).toBe(1);
+
+  const library = page.getByRole('button', { name: 'Library' });
+  await library.click();
+  const upload = page.getByLabel('Upload images');
+  const map = uniqueName('PDF map');
+  const pdf = { name: `${map}.pdf`, mimeType: 'application/pdf', buffer: makePDF() };
+  await upload.setInputFiles(pdf);
+  const card = page.getByRole('listitem', { name: map });
+  await expect(card).toContainText('Map · 480×320');
+  const thumbnail = card.locator('img');
+  const thumbnailUrl = await thumbnail.getAttribute('src');
+  if (!thumbnailUrl) throw new Error('missing map image URL');
+  const raster = await page.request.get(thumbnailUrl);
+  expect(raster.headers()['content-type']).toBe('image/png');
+  expect(
+    await thumbnail.evaluate(async (img: HTMLImageElement) => {
+      await img.decode();
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d');
+      ctx?.drawImage(img, 0, 0);
+      return Array.from(ctx?.getImageData(10, 10, 1, 1).data ?? []);
+    }),
+  ).toEqual([255, 0, 0, 255]);
+
+  await page.getByLabel('Upload as').selectOption('token');
+  await upload.setInputFiles(pdf);
+  await expect(page.getByRole('alert')).toContainText('PDFs can only be uploaded as maps.');
+  await page.getByRole('button', { name: `Dismiss ${pdf.name}` }).click();
+  await page.getByLabel('Upload as').selectOption('map');
+  await upload.setInputFiles({ ...pdf, name: 'bad.pdf', buffer: Buffer.from('%PDF-1.4\n') });
+  await expect(page.getByRole('alert')).toContainText('Could not import the first page');
+
+  await library.click();
+  await expect(page.getByRole('heading', { name: 'Library', exact: true })).toHaveCount(0);
+  await expect(page).toHaveURL(location);
+  expect({ sockets, closed }).toEqual(before);
+  await page.getByRole('button', { name: 'Map', exact: true }).click();
+  await page.getByRole('button', { name: 'New scene' }).click();
+  await expect(
+    page.getByRole('dialog', { name: 'New scene' }).getByRole('button', { name: map }),
+  ).toBeVisible();
 });

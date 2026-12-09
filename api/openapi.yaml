@@ -1437,9 +1437,12 @@ components:
           format: date-time
     Invitation:
       type: object
-      required: [active, createdAt]
+      required: [id, active, createdAt]
       additionalProperties: false
       properties:
+        id:
+          type: [string, 'null']
+          description: Non-secret identifier of the active invitation, or null.
         active:
           type: boolean
         createdAt:

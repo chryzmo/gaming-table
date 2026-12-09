@@ -42,11 +42,14 @@ test('guest joins through the shared link, is remembered, and loses access when 
 
   // The DM sees the player; revoking the link keeps them in (D20).
   await page.reload();
+  await expect(page.getByLabel('Share this link with your players')).toHaveValue(link);
   const players = page.getByRole('list', { name: 'Players', exact: true });
   await expect(players.getByText('Grog')).toBeVisible();
   await page.getByRole('button', { name: 'Revoke link' }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Revoke link' }).click();
+  await page.reload();
   await expect(page.getByText(/No active link/)).toBeVisible();
+  await expect(page.getByLabel('Share this link with your players')).toHaveCount(0);
   await guest.reload();
   await expect(guest.getByRole('heading', { name: 'Waiting room' })).toBeVisible();
 
@@ -72,11 +75,19 @@ test('a new link replaces the old one for newcomers', async ({ page, browser }) 
   await signIn(page, e2eDM);
   await createCampaign(page, uniqueName('Replace'));
   const oldLink = await createLink(page);
-  await page.getByRole('button', { name: 'Create new link' }).click();
-  await page.getByRole('alertdialog').getByRole('button', { name: 'Create new link' }).click();
-  const field = page.getByLabel('Share this link with your players');
-  await expect(field).not.toHaveValue(oldLink);
+  const otherTab = await page.context().newPage();
+  await otherTab.goto(page.url());
+  await expect(otherTab.getByText(/isn’t saved in this tab/)).toBeVisible();
+  await otherTab.getByRole('button', { name: 'Create new link' }).click();
+  await otherTab.getByRole('alertdialog').getByRole('button', { name: 'Create new link' }).click();
+  const field = otherTab.getByLabel('Share this link with your players');
   const newLink = await field.inputValue();
+  expect(newLink).not.toBe(oldLink);
+  await otherTab.reload();
+  await expect(field).toHaveValue(newLink);
+  await page.reload();
+  await expect(page.getByText(/isn’t saved in this tab/)).toBeVisible();
+  await expect(page.getByLabel('Share this link with your players')).toHaveCount(0);
 
   const ctx = await browser.newContext();
   const guest = await ctx.newPage();

@@ -184,8 +184,8 @@ route level.
 
 **D26. Invitations and guest identity.**
 - **One shared link per campaign.** `/join#<secret>`, where the secret is 256 bits
-  and only its SHA-256 hash is stored, so the DM sees a link exactly once and
-  replaces it if lost. The secret stays in the URL fragment, which browsers never
+  and only its SHA-256 hash is stored on the server. The server returns the secret
+  only at creation (see D52 for same-tab reloads). The secret stays in the URL fragment, which browsers never
   send to the server; the join page strips it from the address bar immediately
   and sends it only in POST bodies, so it can't reach access logs or Referer
   headers. Creating a new link revokes the previous one.
@@ -735,6 +735,27 @@ presentation, dice history) while participants come and go.
   `git pull`, `make up`; the database upgrades itself on start, and an older
   build refuses newer data). The commands were checked on throwaway volumes;
   the restore drill on a fresh host is part of the M7 release validation.
+
+## Deployment feedback
+
+**D52. DMs can copy an invite after reloading its creation tab.** The browser
+keeps the secret in session storage, not local storage. The owner-only status
+API returns the active invitation's non-secret ID so a reload cannot restore
+an old link after replacement or revocation. Explicit sign-out clears cached
+links in that tab. Links created before this change or in a different tab
+cannot be recovered from the server; if lost, the DM can replace them without
+removing players who already joined.
+
+**D53. The live table has a private Library view.** Its top-bar button changes
+only the DM's stage, not the URL, application connection or LiveKit room.
+Leaving the table for the separate preparation pages still leaves the call.
+
+**D54. PDF maps are raster imports.** The browser lazily loads PDF.js and a
+same-origin worker. It renders only page one, without interactive annotations,
+to a PNG with a longest edge of at most 4096 pixels (or the server's limit, if
+lower). File-size limits apply before and after conversion. Password-protected
+or unsupported PDFs must be exported to an image first. Only the PNG is sent
+through the existing asset API. No server PDF parser or new infrastructure.
 
 ## Notes for future managed hosting
 

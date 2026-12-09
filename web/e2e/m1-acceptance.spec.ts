@@ -150,7 +150,7 @@ test('campaigns, players and live sessions are isolated between DMs and campaign
 
   // Nothing the other DM tried changed the first DM's campaign.
   await page.goto(`/campaigns/${mine}`);
-  await expect(page.getByText(/A link is active/)).toBeVisible();
+  await expect(page.getByLabel('Share this link with your players')).toHaveValue(link);
   await expect(page.getByRole('list', { name: 'Players', exact: true })).toContainText('Grog');
 
   await guest.context.close();

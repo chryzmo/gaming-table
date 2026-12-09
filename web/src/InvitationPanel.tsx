@@ -7,9 +7,12 @@ import {
   type InvitationState,
 } from './api.ts';
 import { ConfirmDialog } from './ConfirmDialog.tsx';
+import { recallInvitation, rememberInvitation } from './invitationCache.ts';
 
 type PanelState =
-  { status: 'loading' } | { status: 'error' } | { status: 'ready'; invitation: InvitationState };
+  | { status: 'loading' }
+  | { status: 'error' }
+  | { status: 'ready'; invitation: InvitationState; secret: string | null };
 
 function formatDate(iso: string | null): string {
   return iso ? new Date(iso).toLocaleString() : '';
@@ -17,12 +20,12 @@ function formatDate(iso: string | null): string {
 
 /**
  * The campaign's shared invitation link. The server stores only a hash, so a
- * new link is shown exactly once; replacing it never affects players who
- * already joined.
+ * new link is remembered only in the tab that creates it. Replacing it
+ * never affects players who already joined.
  */
 export function InvitationPanel({ campaignId }: { campaignId: string }) {
   const [state, setState] = useState<PanelState>({ status: 'loading' });
-  const [newLink, setNewLink] = useState<string | null>(null);
+  const link = state.status === 'ready' && state.secret ? invitationLink(state.secret) : null;
   const [copied, setCopied] = useState<'idle' | 'copied' | 'failed'>('idle');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -35,7 +38,10 @@ export function InvitationPanel({ campaignId }: { campaignId: string }) {
     let cancelled = false;
     getInvitation(campaignId).then(
       (invitation) => {
-        if (!cancelled) setState({ status: 'ready', invitation });
+        if (!cancelled) {
+          const secret = recallInvitation(campaignId, invitation);
+          setState({ status: 'ready', invitation, secret });
+        }
       },
       () => {
         if (!cancelled) setState({ status: 'error' });
@@ -51,8 +57,8 @@ export function InvitationPanel({ campaignId }: { campaignId: string }) {
     setError(null);
     try {
       const { secret, invitation } = await createInvitation(campaignId);
-      setState({ status: 'ready', invitation });
-      setNewLink(invitationLink(secret));
+      rememberInvitation(campaignId, invitation.id, secret);
+      setState({ status: 'ready', invitation, secret });
       setCopied('idle');
       setConfirming(null);
     } catch (err) {
@@ -64,9 +70,9 @@ export function InvitationPanel({ campaignId }: { campaignId: string }) {
   }
 
   async function copy() {
-    if (!newLink) return;
+    if (!link) return;
     try {
-      await navigator.clipboard.writeText(newLink);
+      await navigator.clipboard.writeText(link);
       setCopied('copied');
     } catch {
       // Clipboard access can be unavailable (e.g. plain HTTP); select for manual copy.
@@ -88,14 +94,14 @@ export function InvitationPanel({ campaignId }: { campaignId: string }) {
   return (
     <section aria-labelledby="invitation-heading" className="panel stack">
       <h2 id="invitation-heading">Invitation link</h2>
-      {newLink ? (
+      {link ? (
         <div className="stack">
           <label>
             Share this link with your players
             <input
               ref={linkRef}
               readOnly
-              value={newLink}
+              value={link}
               onFocus={(e) => {
                 e.currentTarget.select();
               }}
@@ -111,14 +117,14 @@ export function InvitationPanel({ campaignId }: { campaignId: string }) {
             </span>
           </div>
           <p className="notice">
-            Copy it now: for security, this link can’t be shown again. If you lose it, create a new
-            one. Players who already joined are not affected.
+            Reloading this tab keeps the link if browser storage is available. Copy it before
+            closing the tab if you’ll need it again.
           </p>
         </div>
       ) : invitation.active ? (
         <p>
-          A link is active (created {formatDate(invitation.createdAt)}). It can’t be shown again;
-          create a new link if you need to share it again.
+          A link is active (created {formatDate(invitation.createdAt)}), but it isn’t saved in this
+          tab. Create a new link if you no longer have it.
         </p>
       ) : (
         <p>No active link. Create one to invite players. They don’t need accounts.</p>
@@ -193,8 +199,12 @@ export function InvitationPanel({ campaignId }: { campaignId: string }) {
           }}
           onConfirm={async () => {
             await revokeInvitation(campaignId);
-            setState({ status: 'ready', invitation: { active: false, createdAt: null } });
-            setNewLink(null);
+            rememberInvitation(campaignId, null);
+            setState({
+              status: 'ready',
+              invitation: { id: null, active: false, createdAt: null },
+              secret: null,
+            });
             setConfirming(null);
           }}
         >

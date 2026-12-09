@@ -39,6 +39,19 @@ All criteria below are mandatory and initially unverified. Record evidence (comm
 ## Additional engineering validation
 Design for eight participants and six-hour sessions; the approved release gate is five participants for four hours. Check Chrome, Firefox, Edge, Safari and representative tablets; phones best effort. Validate AMD64 and ARM64 images, upgrades, CLI password reset, invitation revocation, guest removal and backup restore. Record actual results; do not claim untested platform support. Test concurrent token moves, stale revisions, invalid coordinates, private dice and hidden token leakage. Document active-map clipping limitation prominently.
 
+## Deployment feedback regression checks
+
+2026-12-09, uncommitted changes, Linux amd64: `go vet ./...` and
+`go test -race ./...` passed. Frontend lint, formatting, production build, and
+92 Vitest tests passed. All 29 Chromium Playwright tests passed with a local
+LiveKit v1.13.11. `library.spec.ts` checks that a first-page PDF import yields
+an image usable in the live scene picker and doesn't close the application
+WebSocket. `presentation.spec.ts` checks that the Library view keeps the same
+incoming audio tracks, elements and peer connections with no pause of 1 s or
+longer. `invitations.spec.ts` checks reload, replacement and revocation;
+`dice.spec.ts` checks personal highlighting and unchanged roll audiences.
+This is local browser evidence only, not external network or release validation.
+
 ## Milestone evidence
 
 ### M0: Project foundation (2026-12-04)

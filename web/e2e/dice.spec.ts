@@ -56,10 +56,14 @@ test('dice: everyone sees public rolls, and only their audience sees the others'
     await grogTray.getByLabel('Dice to roll').pressSequentially('kh1 + 3');
     await grogTray.getByRole('button', { name: 'Roll' }).click();
     const mine = grogTray.getByRole('listitem', { name: /^You rolled 2d20kh1 \+ 3: \d+$/ });
-    await expect(mine).toBeVisible();
+    await expect(mine).toHaveAttribute('data-mine', 'true');
+    await expect(mine.locator('.roll-total svg')).toBeVisible();
     const total = (await mine.getAttribute('aria-label'))?.split(': ')[1] ?? '';
     const said = `Grog rolled 2d20kh1 + 3: ${total}`;
-    await expect(dmTray.getByRole('listitem', { name: said })).toBeVisible();
+    await expect(dmTray.getByRole('listitem', { name: said })).toHaveAttribute(
+      'data-mine',
+      'false',
+    );
     await expect(pp.getByText(said)).toBeVisible();
     await expect(pp.getByRole('button', { name: 'Dice (new rolls)' })).toBeVisible();
     // One of the two d20s is dropped.
@@ -81,7 +85,10 @@ test('dice: everyone sees public rolls, and only their audience sees the others'
     const dmRoll = /^Game master rolled 1d100: \d+$/;
     await expect(grogTray.getByRole('listitem', { name: dmRoll })).toBeVisible();
     await expect(pikeTray.getByRole('listitem', { name: dmRoll })).toBeVisible();
-    await expect(dmTray.getByRole('listitem', { name: /^You rolled 1d100: / })).toBeVisible();
+    await expect(dmTray.getByRole('listitem', { name: /^You rolled 1d100: / })).toHaveAttribute(
+      'data-mine',
+      'true',
+    );
 
     const exprs = async (p: Page) =>
       (await history(p)).map((h) => h.replace(/: \d+$/, '').replace(/^.* rolled /, ''));
@@ -100,6 +107,7 @@ test('dice: everyone sees public rolls, and only their audience sees the others'
     await gp.reload();
     await openDice(gp);
     await expect.poll(() => exprs(gp)).toEqual(['1d100', '3d8kl1', '2d20kh1 + 3']);
+    await expect(mine).toHaveAttribute('data-mine', 'true');
 
     expect(grog.errors).toEqual([]);
     expect(pike.errors).toEqual([]);

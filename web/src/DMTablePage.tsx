@@ -7,6 +7,7 @@ import { DeviceCheck } from './DeviceCheck.tsx';
 import { useDiceTray } from './Dice.tsx';
 import { BackIcon, ImageIcon, MapIcon, PeopleIcon } from './icons.tsx';
 import { LazyCallPanel as CallPanel } from './LazyCallPanel.tsx';
+import { LibraryPage } from './LibraryPage.tsx';
 import { sessionStatusText, useDMLiveSession } from './LiveSessionPanel.tsx';
 import { RemoveGuestDialog } from './PlayersPanel.tsx';
 import { Popover } from './Popover.tsx';
@@ -73,6 +74,7 @@ function DMTable({ campaign }: { campaign: Campaign }) {
   const endRef = useRef<HTMLButtonElement>(null);
   const mapButtonRef = useRef<HTMLButtonElement>(null);
   const [mapOpen, setMapOpen] = useState(false);
+  const [libraryOpen, setLibraryOpen] = useState(false);
   // A presented image covers the map for everyone, the DM included (D46);
   // each person may close it locally.
   const presentation = state?.presentation ?? null;
@@ -158,6 +160,14 @@ function DMTable({ campaign }: { campaign: Campaign }) {
       />
     ) : null;
 
+  const stage = libraryOpen ? (
+    <div className="table-library">
+      <LibraryPage atTable />
+    </div>
+  ) : (
+    (presentPanel ?? mapPanel)
+  );
+
   const actions = state && (
     <>
       {presentation ? (
@@ -165,9 +175,10 @@ function DMTable({ campaign }: { campaign: Campaign }) {
           ref={imageButtonRef}
           type="button"
           className="secondary map-button"
-          aria-pressed={imageOpen}
+          aria-pressed={imageOpen && !libraryOpen}
           onClick={() => {
-            if (imageOpen) closeImage();
+            setLibraryOpen(false);
+            if (imageOpen && !libraryOpen) closeImage();
             else setImageOpen(true);
           }}
         >
@@ -181,6 +192,7 @@ function DMTable({ campaign }: { campaign: Campaign }) {
           className="secondary map-button"
           disabled={!connected}
           onClick={() => {
+            setLibraryOpen(false);
             setPicking(true);
           }}
         >
@@ -192,14 +204,25 @@ function DMTable({ campaign }: { campaign: Campaign }) {
         ref={mapButtonRef}
         type="button"
         className="secondary map-button"
-        aria-pressed={mapOpen}
+        aria-pressed={mapOpen && !libraryOpen}
         onClick={() => {
-          if (mapOpen) closeMap();
+          setLibraryOpen(false);
+          if (mapOpen && !libraryOpen) closeMap();
           else setMapOpen(true);
         }}
       >
         <MapIcon />
         Map
+      </button>
+      <button
+        type="button"
+        className="secondary map-button"
+        aria-pressed={libraryOpen}
+        onClick={() => {
+          setLibraryOpen((open) => !open);
+        }}
+      >
+        Library
       </button>
       {dice.button}
       <Popover
@@ -310,11 +333,10 @@ function DMTable({ campaign }: { campaign: Campaign }) {
           campaignId={campaign.id}
           active
           onLeave={() => void navigate(campaignPath)}
-          stage={presentPanel ?? mapPanel ?? undefined}
+          stage={stage ?? undefined}
         />
       ) : (
-        (presentPanel ??
-        mapPanel ?? (
+        (stage ?? (
           <div className="lobby">
             <div className="lobby-intro stack">
               <h2>Get ready</h2>
