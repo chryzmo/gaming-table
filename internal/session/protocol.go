@@ -36,6 +36,8 @@ const (
 	CmdPresent = "present"
 	// CmdStopPresenting ends the presentation (DM).
 	CmdStopPresenting = "stopPresenting"
+	// CmdRoll rolls dice (anyone admitted, while the session is live).
+	CmdRoll = "roll"
 )
 
 // Command is a client message. RequestID (1-64 characters of [A-Za-z0-9_-])
@@ -56,6 +58,11 @@ type Command struct {
 	TokenID string   `json:"tokenId,omitempty"`
 	X       *float64 `json:"x,omitempty"`
 	Y       *float64 `json:"y,omitempty"`
+	// Expression and Audience are required by roll and not allowed
+	// otherwise: a dice expression such as "2d20kh1+5", and who sees the
+	// result (public, dm or private).
+	Expression string `json:"expression,omitempty"`
+	Audience   string `json:"audience,omitempty"`
 }
 
 // Server message types.
@@ -90,6 +97,9 @@ type State struct {
 	// Presentation is the image the DM presents, shown over the scene, or
 	// null; null for recipients who are not admitted.
 	Presentation *Presentation `json:"presentation"`
+	// Rolls is the live session's dice history that this recipient may
+	// see, oldest first; empty for recipients who are not admitted.
+	Rolls []Roll `json:"rolls"`
 }
 
 // Presentation is an image the DM shows everyone. Its library name is not

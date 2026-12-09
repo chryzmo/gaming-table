@@ -15,6 +15,7 @@ import (
 
 	"github.com/chryzmo/gaming-table/internal/asset"
 	"github.com/chryzmo/gaming-table/internal/media"
+	"github.com/chryzmo/gaming-table/internal/ratelimit"
 	"github.com/chryzmo/gaming-table/internal/tabletop"
 	"github.com/chryzmo/gaming-table/internal/token"
 )
@@ -61,6 +62,8 @@ type client struct {
 	dmID        string // the DM's account, for the DM's connections
 	guestID     string
 	displayName string
+	// rev numbers the snapshots sent on this connection. Guarded by Hub.mu.
+	rev uint64
 
 	send      chan []byte
 	done      chan struct{}
@@ -102,7 +105,6 @@ type room struct {
 	// per session makes tokens from earlier sessions useless.
 	mediaRoom string
 	startedAt time.Time
-	rev       uint64
 	clients   map[*client]struct{}
 	// scene is the shared scene, or nil, and tokens its tokens (all of
 	// them; snapshots filter hidden ones for guests). Sharing lasts until the
@@ -114,6 +116,9 @@ type room struct {
 	// it, the image is deleted or the session ends.
 	presentation *Presentation
 	presenterDM  string
+	// rolls is the live session's dice history, oldest first, at most
+	// maxRolls. Each recipient sees only the rolls meant for them.
+	rolls []Roll
 }
 
 func (r *room) clearScene() { r.scene, r.tokens = nil, nil }
@@ -141,7 +146,9 @@ type Hub struct {
 	now    func() time.Time
 	media  MediaRooms
 	scenes SceneSource
-	assets AssetSource
+	// rollLimit throttles each participant's dice rolls. Guarded by mu.
+	rollLimit *ratelimit.Counter
+	assets    AssetSource
 	// background tracks LiveKit calls made outside the lock.
 	background sync.WaitGroup
 
@@ -153,7 +160,9 @@ type Hub struct {
 
 // NewHub returns an empty Hub.
 func NewHub(logger *slog.Logger) *Hub {
-	return &Hub{logger: logger, now: time.Now, rooms: map[string]*room{}}
+	h := &Hub{logger: logger, now: time.Now, rooms: map[string]*room{}}
+	h.rollLimit = ratelimit.New(maxRollsPerWindow, rollWindow, func() time.Time { return h.now() })
+	return h
 }
 
 // UseMedia connects the hub to LiveKit. Call before serving.
@@ -340,6 +349,7 @@ func (h *Hub) end(campaignID string) {
 	r.live, r.startedAt, r.mediaRoom = false, time.Time{}, ""
 	r.clearScene()
 	r.clearPresentation()
+	r.rolls = nil
 	h.async("DeleteRoom", func(ctx context.Context, m MediaRooms) error { return m.DeleteRoom(ctx, room) })
 	h.logger.Info("live session ended", "campaign_id", campaignID)
 	h.changed(r)
@@ -584,6 +594,7 @@ func (h *Hub) CampaignDeleted(campaignID string) {
 		r.live, r.mediaRoom = false, ""
 		r.clearScene()
 		r.clearPresentation()
+		r.rolls = nil
 		for c := range r.clients {
 			c.close(CloseCampaignDeleted, "campaign deleted")
 		}
@@ -627,7 +638,6 @@ func (h *Hub) Shutdown(ctx context.Context) {
 // changed records a state change and sends everyone their snapshot. Caller
 // holds h.mu.
 func (h *Hub) changed(r *room) {
-	r.rev++
 	for c := range r.clients {
 		c.deliver(r.snapshotFor(c))
 	}
@@ -635,10 +645,12 @@ func (h *Hub) changed(r *room) {
 
 // snapshotFor builds c's view. Caller holds h.mu.
 func (r *room) snapshotFor(c *client) []byte {
+	c.rev++
 	st := State{
 		You:          You{Role: c.role, GuestID: c.guestID, DisplayName: c.displayName, Admitted: c.role == RoleDM || r.live},
 		Session:      SessionState{Live: r.live},
 		Participants: []Participant{},
+		Rolls:        []Roll{},
 	}
 	if r.live {
 		t := r.startedAt
@@ -675,8 +687,13 @@ func (r *room) snapshotFor(c *client) []byte {
 			}
 		}
 		st.Presentation = r.presentation
+		for _, roll := range r.rolls {
+			if roll.visibleTo(c) {
+				st.Rolls = append(st.Rolls, roll)
+			}
+		}
 	}
-	b, err := json.Marshal(SnapshotMessage{Type: MsgSnapshot, Protocol: ProtocolVersion, Rev: r.rev, State: st})
+	b, err := json.Marshal(SnapshotMessage{Type: MsgSnapshot, Protocol: ProtocolVersion, Rev: c.rev, State: st})
 	if err != nil {
 		panic(err) // plain structs; cannot fail
 	}

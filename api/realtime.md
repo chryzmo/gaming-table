@@ -44,6 +44,7 @@ Every message is a single UTF-8 JSON text frame.
 | `setVisibility` | DM | Sets the visibility window of the shared scene (`sceneId` must name it): a rectangle in map pixels, or `null` to reveal the whole map. Stored with the scene. |
 | `present` | DM | Shows everyone an image from the DM's library (`assetId` required), over the shared scene. Replaces any presented image. Not stored: it ends with `stopPresenting`, the session, or the image's deletion from the library. |
 | `stopPresenting` | DM | Ends the presentation; the shared scene, if any, shows again. Idempotent. |
+| `roll` | anyone admitted | Rolls dice during a live session (`expression` and `audience` required). The server rolls; the result reaches only its audience: `public` (everyone admitted), `dm` (the roller and the DM) or `private` (the roller only, not even the DM). |
 
 ```json
 { "type": "shareScene", "requestId": "r2", "sceneId": "…" }
@@ -51,12 +52,19 @@ Every message is a single UTF-8 JSON text frame.
 { "type": "setVisibility", "requestId": "r4", "sceneId": "…",
   "visibility": { "x": 600, "y": 200, "width": 900, "height": 700 } }
 { "type": "present", "requestId": "r5", "assetId": "…" }
+{ "type": "roll", "requestId": "r6", "expression": "2d20kh1+5", "audience": "dm" }
 ```
+
+A dice expression is terms joined by `+` or `-`: dice `NdS` (`N` defaults to
+1, `d%` is `d100`), optionally keeping the highest or lowest `K` (`4d6kh3`,
+`2d20kl1`), or an integer modifier. Case and spaces don't matter, except that
+spaces never join two numbers. Limits: 100 characters, 10 terms, 100 dice in
+all, 2–1000 sides, modifiers up to 10000.
 
 `requestId` is required: 1–64 characters of `A-Z a-z 0-9 _ -`. `sceneId` is
 required by `shareScene` and `setVisibility`, `visibility` by `setVisibility`,
-`assetId` by `present`, and `tokenId`, `x` and `y` by `moveToken`; each is
-refused on every other command. Unknown fields are rejected.
+`assetId` by `present`, `tokenId`, `x` and `y` by `moveToken`, and
+`expression` and `audience` by `roll`; each is refused on every other command. Unknown fields are rejected.
 
 **Visibility window.** A rectangle `{x, y, width, height}` in map pixels,
 with (`x`, `y`) its top-left corner: at least 1 pixel each way and within the
@@ -84,9 +92,11 @@ the scene stops sharing it.
 ### Server to client
 
 **`snapshot`:** the complete state as this recipient may see it. It is sent on
-connect and after every change. `rev` increases with each change to the
-campaign's live state; ignore snapshots with a lower `rev` than the last one
-received on the same connection.
+connect and after every change this recipient may see. `rev` numbers the
+snapshots sent on one connection, increasing with each; ignore snapshots with
+a lower `rev` than the last one received on the same connection. It is per
+connection so that it reveals nothing about changes others see, such as
+someone else's private roll.
 
 ```json
 {
@@ -110,7 +120,19 @@ received on the same connection.
         }
       ]
     },
-    "presentation": { "assetId": "…", "width": 1200, "height": 1600 }
+    "presentation": { "assetId": "…", "width": 1200, "height": 1600 },
+    "rolls": [
+      {
+        "id": "…", "at": "2026-12-09T20:15:00Z",
+        "roller": { "role": "guest", "guestId": "…", "displayName": "Grog" },
+        "audience": "public", "expression": "2d20kh1 + 5", "total": 22,
+        "terms": [
+          { "sign": 1, "count": 2, "sides": 20, "keep": 1,
+            "dice": [{ "value": 7, "dropped": true }, { "value": 17 }], "total": 17 },
+          { "sign": 1, "value": 5, "total": 5 }
+        ]
+      }
+    ]
   }
 }
 ```
@@ -139,8 +161,15 @@ The `state` fields:
   `/api/campaigns/{id}/assets/{assetId}/file` only while it is presented in the
   live session. Older clients may treat a missing `presentation` as `null`; the
   protocol version did not change.
+- `rolls` is the live session's dice history this recipient may see, oldest
+  first, at most the last 100 rolls of the session; it is cleared when the
+  session ends. `expression` is the canonical form of what was rolled. In
+  `terms`, a term with `sides` is dice (`count`, `keep` and `keepLowest` when
+  some are dropped, each die with `dropped` when it doesn't count); otherwise
+  it is the modifier `value` (absent when 0). `sign` is 1 or -1, and each term's `total`
+  includes it. The DM's rolls have no `guestId` or `displayName`.
 - A guest who is not admitted gets `participants: []`, `dmConnected: null`,
-  `scene: null` and `presentation: null`. Waiting guests learn nothing about the campaign beyond their
+  `scene: null`, `presentation: null` and `rolls: []`. Waiting guests learn nothing about the campaign beyond their
   own status.
 
 **`result`:** `{ "type": "result", "requestId": "r1" }`. The command succeeded.
@@ -157,6 +186,9 @@ Any resulting snapshot is sent before the result.
 | `not_found` | The scene is not one of this campaign's (for `setVisibility`: not the shared scene), the token is not on the shared scene or not visible to the sender, or (for `present`) the image is not in the DM's library |
 | `invalid_position` | The token's centre would be off the map, or (for guests) outside the visibility window |
 | `invalid_visibility` | The window is not at least 1 pixel each way within the map |
+| `invalid_expression` | The dice expression is not valid or exceeds a limit; the message says why |
+| `not_live` | Dice are rolled only during a live session |
+| `rate_limited` | Over 20 rolls in a minute by one participant (all their connections) |
 | `unauthorized` | Authorization no longer holds; the connection then closes with 4003 |
 | `internal` | Server error |
 
@@ -180,6 +212,7 @@ session endpoint for guests, and the campaign for the DM.
 
 - 4 KiB per client message.
 - 30 client messages per 10 seconds.
+- 20 dice rolls per participant per minute.
 - 64 queued outgoing messages per connection; a client that falls further
   behind is disconnected with 1013 rather than slowing the server.
 - 100 connections per campaign.

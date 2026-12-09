@@ -664,6 +664,28 @@ keeps its own tokens and visible area (D39, D41).
 - **Computed, not stored.** Uses are read from scenes and tokens when the
   library is listed, limited to the DM's own campaigns. No migration.
 
+**D49. Dice (2026-12-09).** Generic dice with no rules automation (PRODUCT).
+- **Expressions.** Dice `NdS` and `d%`, keeping the highest or lowest `K`
+  (`2d20kh1`, `4d6kl3`), integer modifiers, joined by `+` and `-`. A
+  hand-written parser (`internal/dice`) accepts only this grammar, within
+  bounds: 100 characters, 10 terms, 100 dice, 2–1000 sides, modifiers up to
+  10000. Nothing is evaluated as code. Among equal dice, the earlier one is
+  kept.
+- **Rolled on the server** with `crypto/rand` (`rand.Int`, without modulo
+  bias), during a live session only, by anyone admitted. 20 rolls per
+  participant per minute, across their connections.
+- **Audiences.** `public` (everyone admitted), `dm` (the roller and the DM)
+  and `private` (the roller only, not even the DM, as PRODUCT says). A guest's
+  rolls reach all of that guest's connections. Rolls are sent only to their
+  audience: others receive no snapshot at all, and snapshot revisions are now
+  counted per connection, so nobody can tell that someone else rolled in
+  private.
+- **History in memory**, per live session: the last 100 rolls, each
+  recipient seeing theirs on reconnect, cleared when the session ends (and by
+  a restart, which ends it). Not stored.
+- **Protocol.** `roll` is a new command and `rolls` a new snapshot field, so
+  the version stays 3: older clients ignore rolls.
+
 ## Notes for future managed hosting
 
 Recorded 2026-12-08 at the maintainer's request; not scheduled. ARCHITECTURE
