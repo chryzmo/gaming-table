@@ -94,7 +94,14 @@ test('visible area: players see and move only what the DM reveals', async ({ pag
 
     // Moving it with the keyboard reaches the player.
     await page.keyboard.press('ArrowDown');
-    await expect.poll(async () => (await frameRect(page)).y).toBeGreaterThan(first.y);
+    // Until it is sent the outline follows the keys unrounded; what is sent
+    // (and stored) is rounded to whole map pixels.
+    await expect
+      .poll(async () => {
+        const { y } = await frameRect(page);
+        return Number.isInteger(y) && y > first.y;
+      })
+      .toBe(true);
     const moved = await frameRect(page);
     await expect.poll(() => mapClip(gp)).toBe(await clipFor(gp, moved));
 
