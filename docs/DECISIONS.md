@@ -603,6 +603,31 @@ see to one rectangle in map pixels, or reveal the whole map (the default).
 - **Presentation (M4 slice 3).** Decided by the maintainer: a presented image
   covers the shared map for everyone; stopping it returns to the map.
 
+**D46. Presenting an image (2026-12-09).** The DM shows everyone one image
+from their library, e.g. a portrait or a world map; there is no handout
+management (PRODUCT).
+- **Over the map.** Decided by the maintainer: the image covers the shared
+  scene for everyone, the DM included; stopping it returns to the map. The
+  scene stays shared underneath. Like the map, it is a card over the call, so
+  audio and video carry on, and each person may close it on their own screen
+  and reopen it from the top bar. A new image opens again for everyone.
+- **Live state only.** `present` and `stopPresenting` are WebSocket commands
+  (DM). The presentation is held in memory, not stored: it ends when the DM
+  stops it, the session ends or the image is deleted from the library. It may
+  be started before the session, like sharing a scene; guests see it once
+  admitted.
+- **What guests get.** The image's ID and size, not its library name (the
+  DM's labels can give things away), and access to that one image while it is
+  presented in the live session. Any image kind may be presented; the picker
+  lists images uploaded as "Image" first.
+- **Protocol.** `presentation` is a new snapshot field and `assetId` a new
+  command field, so the version stays 3: an older client ignores the
+  presentation, which reveals nothing. Clients treat a missing
+  `presentation` as none.
+- **Audio continuity** is tested end to end with a real LiveKit: the call
+  component stays mounted while the stage switches between conversation,
+  map and image.
+
 ## Notes for future managed hosting
 
 Recorded 2026-12-08 at the maintainer's request; not scheduled. ARCHITECTURE

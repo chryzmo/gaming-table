@@ -67,9 +67,12 @@ func newEnvWithMedia(t *testing.T, lk *media.Client) *env {
 	liveH.UseScenes(sceneStore)
 	sceneH.OnDeleted(hub.SceneDeleted)
 	sceneH.OnChanged(hub.SceneUpdated)
+	assetH := asset.NewHandler(assetStore, logger, authH.RequireDM)
+	hub.UseAssets(assetStore)
+	assetH.OnDeleted(hub.AssetDeleted)
 	handler, err := server.New(server.Options{Logger: logger, DB: db, APIs: []server.API{
 		authH, campH, guestH, liveH, NewMediaHandler(liveH, lk),
-		asset.NewHandler(assetStore, logger, authH.RequireDM), sceneH, NewFileHandler(liveH, assetStore),
+		assetH, sceneH, NewFileHandler(liveH, assetStore),
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -595,12 +598,12 @@ func TestShutdownEndsSessionsAndClosesConnections(t *testing.T) {
 
 func TestSlowConsumerIsClosedNotWaitedFor(t *testing.T) {
 	h := NewHub(slog.New(slog.DiscardHandler))
-	slow := newClient("c", RoleGuest, "g", "Slow")
+	slow := newClient("c", RoleGuest, "", "g", "Slow")
 	if err := h.join(slow); err != nil {
 		t.Fatal(err)
 	}
 	// Nobody drains slow.send; state changes must never block the hub.
-	dm := newClient("c", RoleDM, "", "")
+	dm := newClient("c", RoleDM, "dm", "", "")
 	for range sendQueueLength + 1 {
 		_ = h.join(dm)
 		h.leave(dm)

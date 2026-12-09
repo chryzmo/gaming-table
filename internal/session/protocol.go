@@ -32,6 +32,10 @@ const (
 	CmdMoveToken    = "moveToken"
 	// CmdSetVisibility changes the shared scene's visibility window (DM).
 	CmdSetVisibility = "setVisibility"
+	// CmdPresent shows everyone an image from the DM's library (DM).
+	CmdPresent = "present"
+	// CmdStopPresenting ends the presentation (DM).
+	CmdStopPresenting = "stopPresenting"
 )
 
 // Command is a client message. RequestID (1-64 characters of [A-Za-z0-9_-])
@@ -45,6 +49,8 @@ type Command struct {
 	// Visibility is required by setVisibility and not allowed otherwise: a
 	// rectangle in map pixels, or null to reveal the whole map.
 	Visibility json.RawMessage `json:"visibility,omitempty"`
+	// AssetID is required by present and not allowed otherwise.
+	AssetID string `json:"assetId,omitempty"`
 	// TokenID, X and Y are required by moveToken and not allowed otherwise.
 	// X and Y are the token's new centre in map pixels.
 	TokenID string   `json:"tokenId,omitempty"`
@@ -81,6 +87,17 @@ type State struct {
 	// Scene is the battle map the DM shares, or null; null for recipients
 	// who are not admitted.
 	Scene *SharedScene `json:"scene"`
+	// Presentation is the image the DM presents, shown over the scene, or
+	// null; null for recipients who are not admitted.
+	Presentation *Presentation `json:"presentation"`
+}
+
+// Presentation is an image the DM shows everyone. Its library name is not
+// sent: the DM's labels may give things away.
+type Presentation struct {
+	AssetID string `json:"assetId"`
+	Width   int    `json:"width"`
+	Height  int    `json:"height"`
 }
 
 // SharedScene is the scene everyone in the session is shown.

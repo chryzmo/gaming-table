@@ -28,11 +28,11 @@ All criteria below are mandatory and initially unverified. Record evidence (comm
 - [ ] The DM can prepare and save multiple scenes before a session. (E2E.) *Partial (M3 slice 2): scenes are created, renamed and deleted from the table before the session starts (E2E); a preparation view outside the table is M5.*
 - [x] Players can move visible tokens and see synchronized final positions. (Multi-client E2E.) *Evidence: M3 slice 3, 2026-12-08: `web/e2e/tokens.spec.ts` (DM and two players in separate browsers: mouse drag and keyboard moves reach everyone, hidden tokens absent from players' pages, positions recovered after a reload); `internal/session/tokens_test.go` (hidden-token filtering, image access, invalid and concurrent moves, persistence). Chromium only; other browsers in M7.*
 - [x] The DM can resize and reposition a rectangular visibility window. (E2E and filtering tests.) *Evidence: M4 slices 1–2, 2026-12-09: `web/e2e/visibility.spec.ts` (DM and a player in separate browsers: the DM creates, moves by keyboard and resizes by mouse the area; the player's map is clipped to it, tokens outside never reach the player's page, the player cannot push a token past its edge, revealing the whole map and a reload behave); `internal/session/visibility_test.go` (what players receive, fetch and may move; authorization). Chromium only; other browsers in M7.*
-- [ ] The DM can present a static image without interrupting audio. (Real media test.)
+- [x] The DM can present a static image without interrupting audio. (Real media test.) *Evidence: M4 slice 3, 2026-12-09: `web/e2e/presentation.spec.ts` (a DM and a player through a real LiveKit: conversation → shared map → presented image → the player closing and reopening it → back to the map → conversation; incoming audio on both sides never paused for 1 s, with the same audio tracks, peer connections and `<audio>` elements throughout); `internal/session/presentation_test.go` (who may present, what guests receive and fetch). Chromium only; other browsers in M7.*
 - [ ] Participants can roll generic dice expressions and see authorized results. (Unit and multi-client integration.)
 - [ ] Campaign state survives application restarts. (Integration and restore drill.)
 - [ ] Disconnected participants can reconnect and recover current state. (Network interruption tests.)
-- [ ] Guests cannot access other campaigns or unpublished assets. (Negative HTTP, WebSocket and media authorization tests.) *Partial: HTTP and WebSocket campaign isolation tested (M1); media tokens and LiveKit-side enforcement tested (M2 slice 1); assets: DM-only library access tested (M3 slice 1); guests fetch only the map shared in a live session, losing access when sharing stops, the session ends or they are removed (M3 slice 2, HTTP and multi-browser tests); hidden tokens and their images never reach guests (M3 slice 3), nor tokens outside the visibility window (M4 slice 1).*
+- [ ] Guests cannot access other campaigns or unpublished assets. (Negative HTTP, WebSocket and media authorization tests.) *Partial: HTTP and WebSocket campaign isolation tested (M1); media tokens and LiveKit-side enforcement tested (M2 slice 1); assets: DM-only library access tested (M3 slice 1); guests fetch only the map shared in a live session, losing access when sharing stops, the session ends or they are removed (M3 slice 2, HTTP and multi-browser tests); hidden tokens and their images never reach guests (M3 slice 3), nor tokens outside the visibility window (M4 slice 1); guests fetch a presented image only while it is presented, and never another DM's image (M4 slice 3).*
 - [ ] No mandatory paid services, telemetry or external accounts are required. (Configuration/dependency audit and self-hosted deployment.)
 - [ ] Bundled artwork has documented redistribution and commercial-use rights. (Asset manifest audit.) *Partial (M3 slice 4, 2026-12-08): the twelve starter token silhouettes are original CC0 work (D44), listed with the favicon in the asset manifest in [DEPENDENCIES.md](DEPENDENCIES.md); `internal/tabletop/tokens_test.go` and `web/src/tokens.test.ts` keep the bundled files and the server's and client's lists in step, and keep the files inert. Final audit of everything bundled at release (M7).*
 
@@ -125,3 +125,24 @@ Design for eight participants and six-hour sessions; the approved release gate i
   - Scenes can be prepared before a session only from the table; a preparation view outside it is M5.
   - A token's picture (starter art or image) can't be changed after creation; delete the token and add a new one.
   - Client-side map clipping is visual only, and the visibility rectangle is M4.
+
+### M4: Visibility and presentation (2026-12-09)
+- **Delivered in three slices:**
+  - PR #19: the visibility window on the server (migration 0008, REST and WebSocket, recipient filtering);
+  - PR #20: the visibility window in the DM's and players' map;
+  - branch `m4/presentation`: presenting an image, the audio continuity test and this evidence.
+
+  Design records: D45 and D46 in [DECISIONS.md](DECISIONS.md).
+- **Environment:** as M3 (native Windows 11, Docker Desktop for LiveKit); CI runs on Linux for every PR.
+- **Exit criteria:**
+  - **Recipient-filtered state tests:**
+    - `internal/session/visibility_test.go`: players receive, fetch the images of and move only tokens inside the window; moving the window hides what it no longer covers; who may set it, over REST and WebSocket.
+    - `internal/session/presentation_test.go`: waiting guests learn nothing of a presentation; admitted guests get its image ID and size but not its library name, and may fetch only that image while it is presented; another DM's image or a guest of another campaign is refused; stopping, deleting the image and ending the session end it.
+    - `web/e2e/visibility.spec.ts`: a token outside the window is absent from the player's page.
+  - **Uninterrupted audio during transitions:** `web/e2e/presentation.spec.ts`, through a real LiveKit (see the criterion above). The check was confirmed to fail when the DM's microphone is muted for 2.5 s partway through.
+- **Automated checks:** see each PR. Locally on Windows, `tokens.spec.ts` can time out when it runs alongside the four-guest test, also on `main`; it passes alone and on CI (PR #20).
+- **Upgrade:** a database created by `main` before migration 0008 was opened by PR #19's binary: the existing scene read as `visibility: null` and could be windowed and revealed again.
+- **Status:** M4's exit criteria are demonstrated. Known limitations:
+  - E2E covers Chromium only; other browsers in M7.
+  - The visibility window hides tokens; the map image is only clipped visually, and players receive all of it (D45).
+  - A presented image is not stored: a server restart, which ends live sessions, ends it too.

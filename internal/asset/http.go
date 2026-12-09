@@ -31,7 +31,12 @@ type Handler struct {
 	requireDM func(http.Handler) http.Handler
 	uploads   *ratelimit.Counter
 	slots     chan struct{}
+	onDeleted func(dmID, assetID string)
 }
+
+// OnDeleted registers fn to run after an image is deleted, e.g. to stop
+// presenting it. Call before serving.
+func (h *Handler) OnDeleted(fn func(dmID, assetID string)) { h.onDeleted = fn }
 
 // NewHandler returns the asset API. requireDM must reject requests without a
 // valid DM session and place the account in the context (auth.RequireDM).
@@ -220,6 +225,9 @@ func (h *Handler) delete(w http.ResponseWriter, r *http.Request, dm auth.Account
 		return
 	}
 	h.logger.InfoContext(r.Context(), "asset deleted", "dm_id", dm.ID, "asset_id", id)
+	if h.onDeleted != nil {
+		h.onDeleted(dm.ID, id)
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 

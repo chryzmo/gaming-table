@@ -71,6 +71,7 @@ function snapshot(state: Partial<LiveState> & { you: LiveState['you'] }) {
       dmConnected: null,
       participants: [],
       scene: null,
+      presentation: null,
       ...state,
     },
   };
@@ -150,6 +151,18 @@ describe('parseSnapshot', () => {
       { ...scene, visibility: { x: 0, y: 0, width: 10 } },
     ]) {
       expect(parseSnapshot({ ...good, state: { ...good.state, scene: bad } })).toBeNull();
+    }
+    // Presentations: an image's ID and size, or none (also when missing).
+    const presented = { assetId: 'a9', width: 640, height: 480 };
+    expect(
+      parseSnapshot({ ...good, state: { ...good.state, presentation: presented } })?.state
+        .presentation,
+    ).toEqual(presented);
+    const withoutPresentation: Record<string, unknown> = { ...good.state };
+    delete withoutPresentation.presentation;
+    expect(parseSnapshot({ ...good, state: withoutPresentation })?.state.presentation).toBeNull();
+    for (const bad of ['a9', { assetId: 'a9' }, { assetId: 'a9', width: 0, height: 10 }]) {
+      expect(parseSnapshot({ ...good, state: { ...good.state, presentation: bad } })).toBeNull();
     }
     expect(parseSnapshot({ ...good, state: { ...good.state, participants: [{}] } })).toBeNull();
     expect(parseSnapshot({ ...good, state: { ...good.state, you: { role: 'admin' } } })).toBeNull();
@@ -674,5 +687,67 @@ describe('battle map', () => {
     expect(token).not.toHaveTextContent('D');
     // (jsdom ignores mask-image; the browser tests check the drawing.)
     expect(token.querySelector('[data-art="dragon"]')).toBeInTheDocument();
+  });
+});
+
+describe('presentation', () => {
+  const scene = {
+    id: 's1',
+    name: 'Old Mill',
+    map: { assetId: 'a1', width: 300, height: 200 },
+    visibility: null,
+    tokens: [] as Token[],
+  };
+  const liveGuest = (presentation: LiveState['presentation']) =>
+    snapshot({
+      you: guestYou(true),
+      session: { live: true, startedAt: '2026-12-07T20:00:00Z' },
+      dmConnected: true,
+      participants: [{ guestId: 'g1', displayName: 'Grog' }],
+      scene,
+      presentation,
+    });
+
+  it('shows players a presented image over the map; each can close and reopen it', async () => {
+    mockServer({
+      'GET /api/auth/session': () => Response.json({ dm: null }),
+      'GET /api/play/c1/session': () => Response.json({ campaign: ref, guest: grog }),
+    });
+    const user = userEvent.setup();
+    renderAt('/play/c1');
+    await waitFor(() => {
+      expect(FakeSocket.instances).toHaveLength(1);
+    });
+    latest().open();
+    latest().receive(liveGuest(null));
+    expect(screen.getByRole('region', { name: 'Old Mill' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: /^Image/ })).not.toBeInTheDocument();
+
+    // It takes the map's place while shown.
+    latest().receive(liveGuest({ assetId: 'p1', width: 640, height: 480 }));
+    const panel = screen.getByRole('region', { name: 'Presented image' });
+    expect(
+      within(panel).getByRole('img', { name: 'Image shown by the game master' }),
+    ).toHaveAttribute('src', '/api/campaigns/c1/assets/p1/file');
+    expect(screen.queryByRole('region', { name: 'Old Mill' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Image' })).toHaveAttribute('aria-pressed', 'true');
+
+    // Closing it shows the map again; it can be reopened.
+    await user.click(within(panel).getByRole('button', { name: 'Close image' }));
+    expect(screen.getByRole('region', { name: 'Old Mill' })).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Image (shown by your game master)' }));
+    expect(screen.getByRole('region', { name: 'Presented image' })).toBeVisible();
+
+    // Closed, a new image opens again; stopping returns to the map.
+    await user.click(screen.getByRole('button', { name: 'Close image' }));
+    latest().receive(liveGuest({ assetId: 'p2', width: 100, height: 100 }));
+    expect(screen.getByRole('img', { name: 'Image shown by the game master' })).toHaveAttribute(
+      'src',
+      '/api/campaigns/c1/assets/p2/file',
+    );
+    latest().receive(liveGuest(null));
+    expect(screen.queryByRole('region', { name: 'Presented image' })).not.toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Old Mill' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: /^Image/ })).not.toBeInTheDocument();
   });
 });

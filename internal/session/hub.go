@@ -13,6 +13,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/chryzmo/gaming-table/internal/asset"
 	"github.com/chryzmo/gaming-table/internal/media"
 	"github.com/chryzmo/gaming-table/internal/tabletop"
 	"github.com/chryzmo/gaming-table/internal/token"
@@ -34,7 +35,9 @@ var (
 	errNoSuchToken = errors.New("token not found")
 	errBadPosition = errors.New("position is not on the map")
 	// errNoSuchScene: the scene named is not the shared one.
-	errNoSuchScene   = errors.New("scene not shared")
+	errNoSuchScene = errors.New("scene not shared")
+	// errNoSuchAsset: not an image in the DM's library.
+	errNoSuchAsset   = errors.New("image not found")
 	errBadVisibility = errors.New("visibility window not within the map")
 )
 
@@ -46,10 +49,16 @@ type SceneSource interface {
 	StoreVisibility(ctx context.Context, sceneID string, v *tabletop.Rect) error
 }
 
+// AssetSource is the part of the image library the hub needs.
+type AssetSource interface {
+	Get(ctx context.Context, dmID, id string) (asset.Asset, error)
+}
+
 // client is one WebSocket connection.
 type client struct {
 	campaignID  string
 	role        Role
+	dmID        string // the DM's account, for the DM's connections
 	guestID     string
 	displayName string
 
@@ -61,9 +70,9 @@ type client struct {
 	closeReason string
 }
 
-func newClient(campaignID string, role Role, guestID, displayName string) *client {
+func newClient(campaignID string, role Role, dmID, guestID, displayName string) *client {
 	return &client{
-		campaignID: campaignID, role: role, guestID: guestID, displayName: displayName,
+		campaignID: campaignID, role: role, dmID: dmID, guestID: guestID, displayName: displayName,
 		send: make(chan []byte, sendQueueLength), done: make(chan struct{}),
 	}
 }
@@ -100,9 +109,16 @@ type room struct {
 	// DM stops it, the scene is deleted or the session ends.
 	scene  *tabletop.Scene
 	tokens []tabletop.Token
+	// presentation is the image shown over the scene, or nil, from the
+	// library of presenterDM. It is not stored: it lasts until the DM stops
+	// it, the image is deleted or the session ends.
+	presentation *Presentation
+	presenterDM  string
 }
 
 func (r *room) clearScene() { r.scene, r.tokens = nil, nil }
+
+func (r *room) clearPresentation() { r.presentation, r.presenterDM = nil, "" }
 
 // guestCanSee reports whether guests may know about a token of the shared
 // scene: it is not hidden and its centre is inside the visibility window.
@@ -125,6 +141,7 @@ type Hub struct {
 	now    func() time.Time
 	media  MediaRooms
 	scenes SceneSource
+	assets AssetSource
 	// background tracks LiveKit calls made outside the lock.
 	background sync.WaitGroup
 
@@ -144,6 +161,9 @@ func (h *Hub) UseMedia(m MediaRooms) { h.media = m }
 
 // UseScenes enables scenes and tokens. Call before serving.
 func (h *Hub) UseScenes(s SceneSource) { h.scenes = s }
+
+// UseAssets enables presenting images. Call before serving.
+func (h *Hub) UseAssets(a AssetSource) { h.assets = a }
 
 // mediaCallTimeout bounds each background LiveKit call.
 const mediaCallTimeout = 10 * time.Second
@@ -309,6 +329,7 @@ func (h *Hub) end(campaignID string) {
 	room := r.mediaRoom
 	r.live, r.startedAt, r.mediaRoom = false, time.Time{}, ""
 	r.clearScene()
+	r.clearPresentation()
 	h.async("DeleteRoom", func(ctx context.Context, m MediaRooms) error { return m.DeleteRoom(ctx, room) })
 	h.logger.Info("live session ended", "campaign_id", campaignID)
 	h.changed(r)
@@ -398,6 +419,50 @@ func (h *Hub) setVisibility(ctx context.Context, campaignID, sceneID string, v *
 	return nil
 }
 
+// present shows everyone an image from the DM's library, replacing any
+// presentation. Looked up under the lock so that it is ordered with the
+// image's deletion (AssetDeleted).
+func (h *Hub) present(ctx context.Context, c *client, assetID string) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	r := h.rooms[c.campaignID]
+	if r == nil || h.assets == nil || c.role != RoleDM {
+		return errNotAllowed
+	}
+	a, err := h.assets.Get(ctx, c.dmID, assetID)
+	if errors.Is(err, asset.ErrNotFound) {
+		return errNoSuchAsset
+	} else if err != nil {
+		return err
+	}
+	r.presentation = &Presentation{AssetID: a.ID, Width: a.Width, Height: a.Height}
+	r.presenterDM = c.dmID
+	h.changed(r)
+	return nil
+}
+
+// stopPresenting ends the presentation. Idempotent.
+func (h *Hub) stopPresenting(campaignID string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if r := h.rooms[campaignID]; r != nil && r.presentation != nil {
+		r.clearPresentation()
+		h.changed(r)
+	}
+}
+
+// AssetDeleted ends presentations of an image the DM deleted.
+func (h *Hub) AssetDeleted(dmID, assetID string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, r := range h.rooms {
+		if r.presentation != nil && r.presentation.AssetID == assetID && r.presenterDM == dmID {
+			r.clearPresentation()
+			h.changed(r)
+		}
+	}
+}
+
 // stopSharing hides the shared scene. Idempotent.
 func (h *Hub) stopSharing(campaignID string) {
 	h.mu.Lock()
@@ -438,13 +503,20 @@ func (h *Hub) SceneUpdated(campaignID, sceneID string) {
 }
 
 // GuestAsset reports whether guests of the campaign may fetch an image: the
-// shared scene's map, or the image of a token they can see (not hidden,
-// inside the visibility window), while the session is live. It returns the DM who owns the image.
+// presented image, the shared scene's map, or the image of a token they can
+// see (not hidden, inside the visibility window), while the session is live.
+// It returns the DM who owns the image.
 func (h *Hub) GuestAsset(campaignID, assetID string) (dmID string, ok bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	r := h.rooms[campaignID]
-	if r == nil || !r.live || r.scene == nil {
+	if r == nil || !r.live {
+		return "", false
+	}
+	if r.presentation != nil && r.presentation.AssetID == assetID {
+		return r.presenterDM, true
+	}
+	if r.scene == nil {
 		return "", false
 	}
 	if r.scene.Map.AssetID == assetID {
@@ -497,6 +569,7 @@ func (h *Hub) CampaignDeleted(campaignID string) {
 		}
 		r.live, r.mediaRoom = false, ""
 		r.clearScene()
+		r.clearPresentation()
 		for c := range r.clients {
 			c.close(CloseCampaignDeleted, "campaign deleted")
 		}
@@ -586,6 +659,7 @@ func (r *room) snapshotFor(c *client) []byte {
 				Visibility: r.scene.Visibility, Tokens: tokens,
 			}
 		}
+		st.Presentation = r.presentation
 	}
 	b, err := json.Marshal(SnapshotMessage{Type: MsgSnapshot, Protocol: ProtocolVersion, Rev: r.rev, State: st})
 	if err != nil {

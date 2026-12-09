@@ -4,11 +4,12 @@ import { ApiError, getCampaign, type Campaign } from './api.ts';
 import { DMMapPanel } from './BattleMap.tsx';
 import { ConfirmDialog } from './ConfirmDialog.tsx';
 import { DeviceCheck } from './DeviceCheck.tsx';
-import { BackIcon, MapIcon, PeopleIcon } from './icons.tsx';
+import { BackIcon, ImageIcon, MapIcon, PeopleIcon } from './icons.tsx';
 import { LazyCallPanel as CallPanel } from './LazyCallPanel.tsx';
 import { sessionStatusText, useDMLiveSession } from './LiveSessionPanel.tsx';
 import { RemoveGuestDialog } from './PlayersPanel.tsx';
 import { Popover } from './Popover.tsx';
+import { PresentationPanel, PresentDialog } from './Presentation.tsx';
 import { LiveStatus, TableLayout } from './TableLayout.tsx';
 
 type PageState =
@@ -71,6 +72,18 @@ function DMTable({ campaign }: { campaign: Campaign }) {
   const endRef = useRef<HTMLButtonElement>(null);
   const mapButtonRef = useRef<HTMLButtonElement>(null);
   const [mapOpen, setMapOpen] = useState(false);
+  // A presented image covers the map for everyone, the DM included (D46);
+  // each person may close it locally.
+  const presentation = state?.presentation ?? null;
+  const [prevPresented, setPrevPresented] = useState<string | null>(null);
+  const [imageOpen, setImageOpen] = useState(false);
+  if ((presentation?.assetId ?? null) !== prevPresented) {
+    setPrevPresented(presentation?.assetId ?? null);
+    setImageOpen(presentation !== null);
+  }
+  const [picking, setPicking] = useState(false);
+  const [stopping, setStopping] = useState(false);
+  const imageButtonRef = useRef<HTMLButtonElement>(null);
   const live = state?.session.live ?? false;
   const connected = status === 'open';
 
@@ -88,6 +101,49 @@ function DMTable({ campaign }: { campaign: Campaign }) {
     setMapOpen(false);
     requestAnimationFrame(() => mapButtonRef.current?.focus());
   };
+  const closeImage = () => {
+    setImageOpen(false);
+    requestAnimationFrame(() => imageButtonRef.current?.focus());
+  };
+  const presentPanel =
+    presentation && imageOpen ? (
+      <PresentationPanel
+        campaignId={campaign.id}
+        presentation={presentation}
+        onClose={closeImage}
+        controls={
+          <>
+            <span className="shared-badge" role="status">
+              {live ? 'Shown to players' : 'Shown when the session starts'}
+            </span>
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => {
+                setPicking(true);
+              }}
+            >
+              Show another
+            </button>
+            <button
+              type="button"
+              className="secondary"
+              disabled={stopping}
+              onClick={() => {
+                setStopping(true);
+                run('stopPresenting')
+                  .catch(() => undefined)
+                  .finally(() => {
+                    setStopping(false);
+                  });
+              }}
+            >
+              Stop presenting
+            </button>
+          </>
+        }
+      />
+    ) : null;
   const mapPanel =
     mapOpen && state ? (
       <DMMapPanel
@@ -102,6 +158,34 @@ function DMTable({ campaign }: { campaign: Campaign }) {
 
   const actions = state && (
     <>
+      {presentation ? (
+        <button
+          ref={imageButtonRef}
+          type="button"
+          className="secondary map-button"
+          aria-pressed={imageOpen}
+          onClick={() => {
+            if (imageOpen) closeImage();
+            else setImageOpen(true);
+          }}
+        >
+          <ImageIcon />
+          Image
+        </button>
+      ) : (
+        <button
+          ref={imageButtonRef}
+          type="button"
+          className="secondary map-button"
+          disabled={!connected}
+          onClick={() => {
+            setPicking(true);
+          }}
+        >
+          <ImageIcon />
+          Present image
+        </button>
+      )}
       <button
         ref={mapButtonRef}
         type="button"
@@ -221,10 +305,11 @@ function DMTable({ campaign }: { campaign: Campaign }) {
           campaignId={campaign.id}
           active
           onLeave={() => void navigate(campaignPath)}
-          stage={mapPanel ?? undefined}
+          stage={presentPanel ?? mapPanel ?? undefined}
         />
       ) : (
-        (mapPanel ?? (
+        (presentPanel ??
+        mapPanel ?? (
           <div className="lobby">
             <div className="lobby-intro stack">
               <h2>Get ready</h2>
@@ -241,6 +326,21 @@ function DMTable({ campaign }: { campaign: Campaign }) {
             <DeviceCheck />
           </div>
         ))
+      )}
+      {picking && (
+        <PresentDialog
+          campaignId={campaign.id}
+          returnFocusTo={imageButtonRef}
+          onClose={() => {
+            setPicking(false);
+          }}
+          onPresent={async (assetId) => {
+            await run('present', { assetId });
+            setPicking(false);
+            // Re-presenting the same image reopens it for the DM.
+            setImageOpen(true);
+          }}
+        />
       )}
       {confirmingEnd && (
         <ConfirmDialog

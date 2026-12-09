@@ -130,6 +130,8 @@ func serve(ctx context.Context, cfg config.Config, logger *slog.Logger, ready ch
 	sceneStore := tabletop.NewStore(db)
 	sceneAPI := tabletop.NewHandler(sceneStore, logger, authAPI.RequireDM)
 	liveAPI.UseScenes(sceneStore)
+	hub.UseAssets(assetStore)
+	assetAPI.OnDeleted(hub.AssetDeleted)
 	sceneAPI.OnDeleted(hub.SceneDeleted)
 	sceneAPI.OnChanged(hub.SceneUpdated)
 	var lk *media.Client

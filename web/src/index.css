@@ -1243,6 +1243,24 @@ button.leave:hover:not(:disabled) {
   display: flex;
 }
 
+/* A presented image (D46): the whole image, as large as fits. */
+.presentation {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  background: #101113;
+}
+
+/* Fills the space, scaled up or down, never cropped. */
+.presentation img {
+  position: absolute;
+  inset: 0.75rem;
+  width: calc(100% - 1.5rem);
+  height: calc(100% - 1.5rem);
+  object-fit: contain;
+}
+
 .map-empty {
   margin: auto;
   padding: 2rem;
