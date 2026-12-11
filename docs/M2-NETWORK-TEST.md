@@ -3,7 +3,9 @@
 Evidence for M2: a real five-person call across different networks, with
 camera and microphone controls and recovery from interruptions
 (`docs/ROADMAP.md`). Run it on a server set up with
-[REMOTE-INSTALL.md](REMOTE-INSTALL.md). Plan about an hour.
+[REMOTE-INSTALL.md](REMOTE-INSTALL.md). Plan about an hour for this short
+check. Use the results to fix blockers before the separate four-hour M7
+playtest in the [release checklist](ROADMAP.md#release-validation-order).
 
 ## Participants
 
@@ -39,7 +41,9 @@ Tick each step. Note the time and what happened if something goes wrong.
 3. **Video.** Every camera is visible to everyone. The player without a camera
    shows initials.
 4. **Controls.** Each person mutes and unmutes, then turns the camera off and on.
-   Others see the microphone-off badge and the camera change.
+   Others see the microphone-off badge and the camera change. The DM shows a
+   map and then presents an image. One player switches back to conversation
+   without changing anyone else's view. Check that audio continues.
 5. **Brief interruption.** One player turns Wi-Fi off for about 10 seconds, then
    on. Their call recovers by itself within about 30 seconds, without
    reloading.

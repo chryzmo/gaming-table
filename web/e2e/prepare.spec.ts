@@ -79,6 +79,11 @@ test('scenes are prepared from the campaign page, before and during a session', 
   await page.getByRole('button', { name: 'Show to players' }).click();
   await expect(page.getByText('Shown when the session starts')).toBeVisible();
   await page.getByRole('link', { name: 'Go to the table' }).click();
+  // This test checks scene sync, not media. If the DM publishes tracks and
+  // leaves the table while the guest is still connecting, LiveKit can deliver
+  // those tracks after removing the DM and log a console error.
+  await page.getByLabel('Turn my camera on').uncheck();
+  await page.getByLabel('Turn my microphone on').uncheck();
   await page.getByRole('button', { name: 'Start session' }).click();
   const grog = await joinAs(browser, link, 'Grog');
   try {

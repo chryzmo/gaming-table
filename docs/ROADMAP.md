@@ -16,8 +16,18 @@ Implement in vertical slices. Keep each milestone runnable and tested. Do not in
 
 Prioritize real media connectivity early. Do not wait until M7 to discover NAT/TURN issues. No time estimate is a release commitment.
 
+## Release validation order
+
+The core tabletop is implemented. M7 release validation is in progress; M2's real-network call is still outstanding. Book the five participants now while preparing the build and test host. Work through this sequence before tagging the first public release:
+
+1. **Prepare the validation build.** The deployment feedback landed in PR #36. Include the follow-up scene-preparation test fix, run `make check` or the equivalent CI checks, and record the `main` commit to use for validation.
+2. **Rehearse installation and recovery.** On a clean host, follow the [remote install guide](REMOTE-INSTALL.md) as written. Verify HTTPS and a call from a separate network; run the [relay-only check](M2-NETWORK-TEST.md#turn-only-automated-check). Back up a populated test campaign, restore it on a fresh installation, and verify accounts, invitations, scene state and uploaded assets. Exercise an upgrade and CLI password reset. Run the Compose stack on both AMD64 and ARM64; a build alone is not runtime evidence.
+3. **Validate real play.** Use the [M2 call checklist](M2-NETWORK-TEST.md) with one DM and four accountless guests across distinct networks. Verify admission, independent mic/camera and display controls, real media recovery, invitation revocation and guest removal. Use the short call to find blockers before the separate four-hour voice/video playtest. Record browser and device coverage, including Chrome, Firefox, Edge, Safari and a representative tablet; schedule follow-up checks for anything the group can't cover. Record interruptions and recovery in the four-hour run. Decide whether TURN over TLS on port 443 is needed for release (D29); don't claim support for HTTPS-only networks while it is unavailable.
+4. **Close the audits.** Review negative HTTP, WebSocket and media authorization evidence against the release build. Audit configuration and runtime dependencies for mandatory paid services, telemetry or third-party accounts. Review all bundled artwork and its redistribution and commercial-use rights against the [asset manifest](DEPENDENCIES.md#asset-manifest). These reviews can start while the playtest is being arranged.
+5. **Close the release gates.** Settle the public name (D1), record evidence for every criterion below, and update the install guide and release notes with verified platform support and known limitations. Keep the pre-release status until all mandatory evidence is recorded. Tag or publish only with maintainer approval.
+
 ## Approved MVP acceptance criteria
-All criteria below are mandatory and initially unverified. Record evidence (commit, test command/result, environment, date and known limitations) before checking each item.
+All criteria below are mandatory. Record evidence (commit, test command/result, environment, date and known limitations) before checking each item.
 
 - [ ] A new administrator can deploy the application using the documented Docker Compose instructions. (Manual clean-host install.) *Partial (M2 slice 4): remote install guide (`docs/REMOTE-INSTALL.md`) with HTTPS and TURN, verified on a development machine; clean-host install pending (M2 network test, M7). M7 hardening, 2026-12-09: images pinned by digest, Dependabot, backup, restore and upgrade instructions in the guide (D51); commands checked on throwaway volumes, restore drill pending.*
 - [x] A DM can create and manage multiple private campaigns. (E2E and isolation tests.) *Evidence: M1 below.*
@@ -51,6 +61,8 @@ incoming audio tracks, elements and peer connections with no pause of 1 s or
 longer. `invitations.spec.ts` checks reload, replacement and revocation;
 `dice.spec.ts` checks personal highlighting and unchanged roll audiences.
 This is local browser evidence only, not external network or release validation.
+
+2026-12-11, `0e10df7` plus a local test edit, Linux amd64: `npx --no-install playwright test e2e/prepare.spec.ts --repeat-each=3 --workers=1` passed all three Chromium runs with a native local LiveKit v1.13.11 server. The DM's camera and microphone are off in this test; it checks scene preparation and synchronization, not media recovery.
 
 ## Milestone evidence
 
