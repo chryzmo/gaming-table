@@ -3,10 +3,9 @@
 A lightweight, video-first, self-hostable virtual tabletop for casual tabletop RPG groups. Bring your own rules, maps and imagination. The game master prepares scenes; friends join through a browser invitation without accounts.
 
 ## Project status
-Early development. Milestones M0 (project foundation) and M1 are complete: DM accounts managed from the CLI, DM sign-in, campaigns, shared invitation links that let players join without accounts, and a live waiting room from which the game master starts the session. Voice and video (M2) and the tabletop come next. It is **not ready for real use or public deployment**. Planned deployment: Docker Compose on AMD64 and ARM64, using Go, React/TypeScript, SQLite and LiveKit. No mandatory paid services.
+**Early-adopter testing; not yet an MVP release.** The core tabletop is implemented: voice and video, private campaigns, accountless guests with shared invitations and a waiting room, saved scenes and reusable assets, synchronized token movement, a rectangular visibility window, static image presentation, and generic dice. There are no character sheets or rules automation.
 
-## Planned features
-Voice/video, private campaigns, reusable maps and tokens, static image presentation, rectangular visibility window and generic dice. No character sheets or rules automation.
+The supported deployment path is Docker Compose with Go, React/TypeScript, SQLite and LiveKit, with no mandatory paid services. AMD64 and ARM64 images have been built; ARM64 runtime validation is still pending. See the [release checklist](docs/ROADMAP.md#release-validation-order) for the remaining clean-host install, restore, browser and real-network call checks.
 
 ## Quick start (development)
 Requires Go 1.27+, Node.js 22.22+/24.15+, GNU Make and, optionally, Docker with Compose v2.
@@ -25,11 +24,13 @@ To run it on a server for players anywhere, with HTTPS and voice/video, see the
 [remote install guide](docs/REMOTE-INSTALL.md).
 
 ## Contributing to the codebase
-Read [AGENTS.md](AGENTS.md), the [product specification](docs/PRODUCT.md), [architecture](docs/ARCHITECTURE.md), [roadmap](docs/ROADMAP.md) and [decision log](docs/DECISIONS.md). Implement milestones in order. Dependencies and their licenses are listed in [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md).
+Issues, early-adopter reports, and small, in-scope pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for how to report an issue and the AGPL-3.0-only contribution terms.
+
+For development, read [AGENTS.md](AGENTS.md), the [product specification](docs/PRODUCT.md), [architecture](docs/ARCHITECTURE.md), [roadmap](docs/ROADMAP.md) and [decision log](docs/DECISIONS.md). Dependencies and their licenses are listed in [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md).
 
 ## License
-Copyright (C) 2026 Chris Moore.
+Copyright (C) 2026 Chris Moore. Contributors retain copyright in their respective contributions.
 
 This program is free software: you can redistribute it and/or modify it under the terms of the GNU Affero General Public License as published by the Free Software Foundation, version 3 only (AGPL-3.0-only). It is distributed WITHOUT ANY WARRANTY; see [LICENSE](LICENSE) for details.
 
-Bundled artwork will have separate documented licenses. External code contributions are not accepted yet, because the contribution policy hasn't been decided. Issues and feedback are welcome. Optional managed hosting may be offered in the future.
+Bundled artwork has separate licenses documented in the [asset manifest](docs/DEPENDENCIES.md#asset-manifest). Optional paid managed hosting may be offered in the future, without restricting features for self-hosters.

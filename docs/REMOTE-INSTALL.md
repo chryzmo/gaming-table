@@ -4,9 +4,10 @@ How to run Gaming Table on a server of your own, reachable by players anywhere,
 with HTTPS and voice/video.
 
 **Status:** for early adopters, ahead of the first release. Images are built
-on your server from the source, from base images pinned by digest. Not yet
-validated on a clean host (M7). TURN over TLS on port 443, for networks that
-block all UDP, is not available yet. Examples use `table.example.com` and
+on your server from the source, from base images pinned by digest. The clean-host
+install and restore drill are pending in the [release checklist](ROADMAP.md#release-validation-order).
+TURN over TLS on port 443, for networks that allow only HTTPS, is not available.
+Examples use `table.example.com` and
 `203.0.113.10`; replace them with your own.
 
 ## What you need
@@ -168,7 +169,8 @@ starts the session again. Prefer a time when nobody is playing.
   address. `docker compose logs livekit` shows connection failures.
 - **One player can't connect but others can.** Their network may block UDP.
   WebRTC over TCP 7881 and TURN on UDP 3478 cover most networks; networks that
-  allow only HTTPS need TURN over TLS, which arrives in M7. In Chrome,
+  allow only HTTPS need TURN over TLS, which is not configured. Whether it is
+  needed for the first release is pending real-network testing (D29). In Chrome,
   `chrome://webrtc-internals` shows each connection's selected candidate pair:
   `relay` means TURN is in use.
 

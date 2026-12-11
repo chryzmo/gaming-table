@@ -25,4 +25,6 @@ Graphical tray and expression input, generic dice sizes, quantity, integer modif
 Grid overlay/snapping, initiative, HP/conditions, text chat, screen sharing, campaign notes, distance measurement, drawing/annotations, ambient audio, co-DMs, character sheets, spells, rules engines, dedicated handouts, recording, map construction, marketplaces, billing and commercial feature gating.
 
 ## Commercial and licensing
-Fully functional open-source self-hosting; optional managed hosting later. AGPL-3.0-only software. Prefer CC0 or CC BY 4.0 bundled assets; maintain attribution and provenance. Do not use noncommercial or unverified artwork. Branding rights separate; contribution/relicensing policy requires maintainer decision before external contributions are accepted.
+The same fully functional AGPL-3.0-only application is available to self-hosters and future managed-hosting customers. Charge for operating the service, not for access to restricted core features. Keep any future hosting operations (such as billing and provisioning) separate from the tabletop; hosting is not part of the MVP. There is no planned proprietary edition of the application.
+
+External code and documentation patches are accepted under the [AGPL-3.0-only contribution terms](../CONTRIBUTING.md); contributors retain their copyright. Prefer CC0 or CC BY 4.0 bundled assets; maintain attribution and provenance. Do not use noncommercial or unverified artwork. Branding rights are separate.

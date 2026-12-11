@@ -757,6 +757,24 @@ lower). File-size limits apply before and after conversion. Password-protected
 or unsupported PDFs must be exported to an image first. Only the PNG is sent
 through the existing asset API. No server PDF parser or new infrastructure.
 
+## Contributions and commercial model
+
+**D55. AGPL-only contributions; sell managed hosting, not a closed tabletop.**
+Approved by the maintainer. External code and documentation patches use the
+same AGPL-3.0-only license as the application. Contributors retain copyright;
+no copyright assignment, CLA, or mandatory sign-off is required. The
+[contribution guide](../CONTRIBUTING.md) records the right-to-submit confirmation
+and third-party provenance requirements. No special proprietary relicensing
+rights are sought.
+
+A future paid hosting service would operate the same fully functional open
+application available to self-hosters, without gating core features or moving
+them into closed extensions. Keep hosting operations such as billing and
+provisioning separate. If the hosted application is modified, prominently
+offer all remote users its Corresponding Source at no charge as required by
+AGPL section 13. This
+sets policy, not a schedule or approval to build hosting infrastructure.
+
 ## Notes for future managed hosting
 
 Recorded 2026-12-08 at the maintainer's request; not scheduled. ARCHITECTURE
@@ -784,5 +802,3 @@ runs one application instance per DM with one LiveKit shared between them.
 ## Open questions for the maintainer
 
 - Final product name (see D1); due before the first public release (M7).
-- Contribution / relicensing policy. *Deferred by maintainer 2026-12-04.*
-  External code contributions are not accepted until it is decided.
