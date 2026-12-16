@@ -3,7 +3,7 @@
 # Build stages run on the build host's native platform and cross-compile, so
 # multi-architecture images (linux/amd64, linux/arm64) need no emulation.
 
-FROM --platform=$BUILDPLATFORM node:24-alpine@sha256:7d55d6023106f9c90ddf946e98fcbc979b53c2f5141e7b5b9fd3d115330e832a AS web
+FROM --platform=$BUILDPLATFORM node:25-alpine@sha256:bdf2cca6fe3dabd014ea60163eca3f0f7015fbd5c7ee1b0e9ccb4ced6eb02ef4 AS web
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
