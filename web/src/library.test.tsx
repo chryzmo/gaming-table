@@ -153,6 +153,9 @@ describe('library', () => {
 
   describe('PDF maps', () => {
     beforeEach(() => {
+      // jsdom has no blob URLs; the page thumbnails ask for them.
+      vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:thumbnail');
+      vi.spyOn(URL, 'revokeObjectURL').mockReturnValue(undefined);
       pdfState.pages = 3;
       pdfState.rasterized = [];
       pdfState.closed = 0;
