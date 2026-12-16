@@ -47,6 +47,7 @@ export function VisibilityFrame({
   editing,
   onChange,
   onDone,
+  onActivate,
   moveRef,
 }: {
   area: Rect;
@@ -58,6 +59,8 @@ export function VisibilityFrame({
   onChange: (r: Rect) => Promise<void>;
   /** Escape while editing. */
   onDone: () => void;
+  /** A press on the area while it isn't being edited: it becomes active and that press drags it. */
+  onActivate?: () => void;
   moveRef?: RefObject<HTMLButtonElement | null>;
 }) {
   const map = { width: mapWidth, height: mapHeight };
@@ -111,6 +114,7 @@ export function VisibilityFrame({
       if (e.button !== 0) return;
       const part = partOf(e.currentTarget);
       e.stopPropagation();
+      if (!editing) onActivate?.();
       e.currentTarget.setPointerCapture(e.pointerId);
       drag.current = {
         part,
@@ -196,28 +200,30 @@ export function VisibilityFrame({
       data-testid="visible-area"
       style={style}
     >
-      {editing && (
-        <>
+      <button
+        ref={moveRef}
+        type="button"
+        className="vis-move"
+        data-part="move"
+        tabIndex={editing ? undefined : -1}
+        aria-label={
+          editing
+            ? 'Visible area. Drag or use the arrow keys to move it.'
+            : 'Edit the visible area. Press and drag to move it.'
+        }
+        {...handlers}
+      />
+      {editing &&
+        corners.map(({ corner, label }) => (
           <button
-            ref={moveRef}
+            key={corner}
             type="button"
-            className="vis-move"
-            data-part="move"
-            aria-label="Visible area. Drag or use the arrow keys to move it."
+            className="vis-handle"
+            data-part={corner}
+            aria-label={`Resize the visible area from its ${label} corner`}
             {...handlers}
           />
-          {corners.map(({ corner, label }) => (
-            <button
-              key={corner}
-              type="button"
-              className="vis-handle"
-              data-part={corner}
-              aria-label={`Resize the visible area from its ${label} corner`}
-              {...handlers}
-            />
-          ))}
-        </>
-      )}
+        ))}
     </div>
   );
 }

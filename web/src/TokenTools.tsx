@@ -197,6 +197,10 @@ export function DMSceneMap({
                 editing={editingArea}
                 onChange={setArea}
                 onDone={stopEditingArea}
+                onActivate={() => {
+                  setSelectedId(null);
+                  setEditingArea(true);
+                }}
                 moveRef={areaMoveRef}
               />
             )}

@@ -1712,6 +1712,12 @@ button.vis-move {
   pointer-events: auto;
 }
 
+/* Idle: the area looks as before but still takes the press that activates it. */
+.vis-frame:not([data-editing]) button.vis-move,
+.vis-frame:not([data-editing]) button.vis-move:hover:not(:disabled) {
+  background: transparent;
+}
+
 button.vis-move:hover:not(:disabled) {
   background: rgb(227 168 87 / 14%);
 }
