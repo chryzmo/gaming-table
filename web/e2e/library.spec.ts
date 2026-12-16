@@ -159,7 +159,10 @@ test('the DM imports a PDF map from the live table without closing its WebSocket
   const map = uniqueName('PDF map');
   const pdf = { name: `${map}.pdf`, mimeType: 'application/pdf', buffer: makePDF() };
   await upload.setInputFiles(pdf);
-  const card = page.getByRole('listitem', { name: map });
+  const picker = page.getByRole('dialog', { name: `Choose pages from ${pdf.name}` });
+  await picker.getByRole('checkbox', { name: /Page 1/ }).check();
+  await picker.getByRole('button', { name: 'Import map' }).click();
+  const card = page.getByRole('listitem', { name: `${map} page 1` });
   await expect(card).toContainText('Map · 480×320');
   const thumbnail = card.locator('img');
   const thumbnailUrl = await thumbnail.getAttribute('src');
@@ -182,7 +185,7 @@ test('the DM imports a PDF map from the live table without closing its WebSocket
   await page.getByRole('button', { name: `Dismiss ${pdf.name}` }).click();
   await page.getByLabel('Upload as').selectOption('map');
   await upload.setInputFiles({ ...pdf, name: 'bad.pdf', buffer: Buffer.from('%PDF-1.4\n') });
-  await expect(page.getByRole('alert')).toContainText('Could not import the first page');
+  await expect(page.getByRole('alert')).toContainText('Could not import the PDF page');
 
   await library.click();
   await expect(page.getByRole('heading', { name: 'Library', exact: true })).toHaveCount(0);

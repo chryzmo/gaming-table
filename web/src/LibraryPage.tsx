@@ -16,6 +16,8 @@ import {
 } from './api.ts';
 import { ConfirmDialog } from './ConfirmDialog.tsx';
 import { MoreIcon } from './icons.tsx';
+import type { PdfMap } from './pdfMap.ts';
+import { PdfPagePicker } from './PdfPagePicker.tsx';
 import { Popover } from './Popover.tsx';
 
 type LoadState =
@@ -32,6 +34,19 @@ const kindLabel: Record<AssetKind, string> = { map: 'Map', token: 'Token', image
 const kindPlural: Record<AssetKind, string> = { map: 'Maps', token: 'Tokens', image: 'Images' };
 const accepted = ['image/png', 'image/jpeg', 'image/webp'];
 const pdfType = 'application/pdf';
+// Some systems report no type for a file; the server checks the actual bytes.
+const extensionTypes: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  webp: 'image/webp',
+};
+
+function imageType(file: File): string {
+  if (file.type !== '') return file.type;
+  const ext = /\.([a-z0-9]+)$/i.exec(file.name)?.[1]?.toLowerCase() ?? '';
+  return extensionTypes[ext] ?? '';
+}
 
 export function formatBytes(n: number): string {
   if (n >= 1 << 30) return `${(n / (1 << 30)).toFixed(1)} GB`;
@@ -94,7 +109,7 @@ function uploadError(err: unknown, lib: AssetLibrary): string {
       case 'unsupported_image':
         return 'Only PNG, JPEG and WebP images can be uploaded.';
       case 'invalid_pdf':
-        return 'Could not import the first page. Use a readable, unlocked PDF or export it as an image.';
+        return 'Could not import the PDF page. Use a readable, unlocked PDF or export it as an image.';
       case 'pdf_image_too_large':
         return `The converted map exceeds ${formatBytes(lib.maxUploadBytes)}. Export a smaller image and try again.`;
       case 'invalid_image':
@@ -125,6 +140,13 @@ export function LibraryPage({ atTable = false }: { atTable?: boolean }) {
   const inputId = useId();
   const headingId = useId();
   const uploading = useRef(false);
+  const chooserRef = useRef<HTMLInputElement>(null);
+  // A multipage PDF waiting for the DM to choose its pages.
+  const [picking, setPicking] = useState<{
+    name: string;
+    pdf: PdfMap;
+    done: (pages: number[] | null) => void;
+  } | null>(null);
 
   const reload = () =>
     listAssets().then(
@@ -157,7 +179,7 @@ export function LibraryPage({ atTable = false }: { atTable?: boolean }) {
     const pdf = file.type === pdfType || (file.type === '' && /\.pdf$/i.test(file.name));
     if (pdf && uploadKind !== 'map') {
       error = 'PDFs can only be uploaded as maps.';
-    } else if (!pdf && !accepted.includes(file.type)) {
+    } else if (!pdf && !accepted.includes(imageType(file))) {
       error = 'Only PNG, JPEG and WebP images can be uploaded.';
     } else if (file.size > lib.maxUploadBytes) {
       error = `Files can be at most ${formatBytes(lib.maxUploadBytes)}.`;
@@ -167,27 +189,61 @@ export function LibraryPage({ atTable = false }: { atTable?: boolean }) {
       return;
     }
     setUploads((u) => [...u, { key, name: file.name, status: 'uploading' }]);
+    const fail = (err: unknown, k: number) => {
+      setUploads((u) =>
+        u.map((x) => (x.key === k ? { ...x, status: 'failed', error: uploadError(err, lib) } : x)),
+      );
+    };
+    if (!pdf) {
+      try {
+        await uploadAsset(file, uploadKind);
+        setUploads((u) => u.filter((x) => x.key !== key));
+      } catch (err) {
+        fail(err, key);
+      }
+      return;
+    }
+
+    let doc: PdfMap;
     try {
-      let image = file;
-      if (pdf) {
+      const { openPdfMap } = await import('./pdfMap.ts');
+      doc = await openPdfMap(file, lib.maxDimension);
+    } catch {
+      fail(new ApiError(0, 'invalid_pdf', 'Could not import PDF'), key);
+      return;
+    }
+    try {
+      const pages =
+        doc.pageCount === 1
+          ? [1]
+          : await new Promise<number[] | null>((done) => {
+              setPicking({ name: file.name, pdf: doc, done });
+            });
+      setPicking(null);
+      setUploads((u) => u.filter((x) => x.key !== key));
+      for (const page of pages ?? []) {
+        const pageKey = nextKey.current++;
+        const name = pages && pages.length > 1 ? `${file.name} (page ${String(page)})` : file.name;
+        setUploads((u) => [...u, { key: pageKey, name, status: 'uploading' }]);
         try {
-          const { rasterizePdfMap } = await import('./pdfMap.ts');
-          image = await rasterizePdfMap(file, lib.maxDimension);
-        } catch {
-          throw new ApiError(0, 'invalid_pdf', 'Could not import PDF');
-        }
-        if (image.size > lib.maxUploadBytes) {
-          throw new ApiError(0, 'pdf_image_too_large', 'Converted map is too large');
+          let image: File;
+          try {
+            image = await doc.rasterize(page, doc.pageCount > 1);
+          } catch {
+            throw new ApiError(0, 'invalid_pdf', 'Could not import PDF');
+          }
+          if (image.size > lib.maxUploadBytes) {
+            throw new ApiError(0, 'pdf_image_too_large', 'Converted map is too large');
+          }
+          await uploadAsset(image, uploadKind);
+          setUploads((u) => u.filter((x) => x.key !== pageKey));
+        } catch (err) {
+          fail(err, pageKey);
         }
       }
-      await uploadAsset(image, uploadKind);
-      setUploads((u) => u.filter((x) => x.key !== key));
-    } catch (err) {
-      setUploads((u) =>
-        u.map((x) =>
-          x.key === key ? { ...x, status: 'failed', error: uploadError(err, lib) } : x,
-        ),
-      );
+    } finally {
+      setPicking(null);
+      await doc.close();
     }
   }
 
@@ -249,9 +305,10 @@ export function LibraryPage({ atTable = false }: { atTable?: boolean }) {
           </label>
           . PNG, JPEG or WebP, up to {formatBytes(lib.maxUploadBytes)} and {lib.maxDimension}×
           {lib.maxDimension} pixels. Location and camera details are removed.
-          {uploadKind === 'map' && ' For PDF maps, only the first page is imported as an image.'}
+          {uploadKind === 'map' && ' Each PDF page you choose is imported as its own map.'}
         </p>
         <input
+          ref={chooserRef}
           id={inputId}
           className="visually-hidden"
           type="file"
@@ -281,6 +338,18 @@ export function LibraryPage({ atTable = false }: { atTable?: boolean }) {
           </select>
         </label>
       </div>
+
+      {picking && (
+        <PdfPagePicker
+          name={picking.name}
+          pdf={picking.pdf}
+          returnFocusTo={chooserRef}
+          onChoose={picking.done}
+          onCancel={() => {
+            picking.done(null);
+          }}
+        />
+      )}
 
       {uploads.length > 0 && (
         <ul className="upload-list" aria-label="Uploads">

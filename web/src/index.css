@@ -1775,12 +1775,16 @@ button.vis-handle:focus-visible {
   }
 }
 
+/* Tokens sit above the visible area's overlay (D45) so the DM can always
+   select and drag them; only the tokens themselves take pointer events. */
 .token-layer {
   list-style: none;
   margin: 0;
   padding: 0;
   position: absolute;
   inset: 0;
+  z-index: 1;
+  pointer-events: none;
 }
 
 .token {
@@ -1843,6 +1847,7 @@ button.token-button {
   box-shadow: 0 calc(2 * var(--px)) calc(8 * var(--px)) rgb(0 0 0 / 55%);
   cursor: grab;
   touch-action: none;
+  pointer-events: auto;
 }
 
 button.token-button:hover:not(:disabled) {
@@ -2109,4 +2114,50 @@ fieldset.size-choice legend {
 
 button.pick span.token-art {
   inset: 15%;
+}
+
+/* ---------- PDF page picker ---------- */
+
+.pdf-pages {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr));
+  gap: 0.75rem;
+  max-height: 55vh;
+  overflow-y: auto;
+}
+
+.pdf-pages label {
+  display: grid;
+  justify-items: center;
+  gap: 0.25rem;
+  padding: 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.pdf-pages label[data-checked] {
+  border-color: var(--accent);
+  background: rgb(227 168 87 / 12%);
+}
+
+.pdf-pages input {
+  justify-self: start;
+}
+
+.pdf-thumb {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 7rem;
+  background: var(--surface-2);
+}
+
+.pdf-thumb img {
+  max-width: 100%;
+  max-height: 100%;
+  background: #fff;
 }

@@ -751,7 +751,9 @@ only the DM's stage, not the URL, application connection or LiveKit room.
 Leaving the table for the separate preparation pages still leaves the call.
 
 **D54. PDF maps are raster imports.** The browser lazily loads PDF.js and a
-same-origin worker. It renders only page one, without interactive annotations,
+same-origin worker. The DM chooses the pages to import (a one-page PDF imports
+without asking; up to 20 pages at a time, each its own map, named
+"<file> page N"), rendered without interactive annotations
 to a PNG with a longest edge of at most 4096 pixels (or the server's limit, if
 lower). File-size limits apply before and after conversion. Password-protected
 or unsupported PDFs must be exported to an image first. Only the PNG is sent

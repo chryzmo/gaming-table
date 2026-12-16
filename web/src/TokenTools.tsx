@@ -172,6 +172,9 @@ export function DMSceneMap({
         height={height}
         label={`Battle map: ${scene.name}`}
         viewRef={viewRef}
+        onBackgroundClick={() => {
+          setSelectedId(null);
+        }}
       >
         {(scale) => (
           <>
