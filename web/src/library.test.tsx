@@ -4,7 +4,29 @@ import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppRoutes } from './App.tsx';
 import type { Asset } from './api.ts';
+import type { PdfMap } from './pdfMap.ts';
 import { SessionProvider } from './session.tsx';
+
+const pdfState = vi.hoisted(() => ({ pages: 3, rasterized: [] as string[], closed: 0 }));
+vi.mock('./pdfMap.ts', () => ({
+  openPdfMap: (file: File): Promise<PdfMap> => {
+    if (file.name.startsWith('bad')) return Promise.reject(new Error('unreadable'));
+    return Promise.resolve({
+      pageCount: pdfState.pages,
+      thumbnail: () => Promise.resolve(new Blob(['x'], { type: 'image/png' })),
+      rasterize: (page, suffix) => {
+        const base = file.name.replace(/\.pdf$/i, '');
+        const name = `${suffix ? `${base} page ${String(page)}` : base}.png`;
+        pdfState.rasterized.push(name);
+        return Promise.resolve(new File(['png'], name, { type: 'image/png' }));
+      },
+      close: () => {
+        pdfState.closed++;
+        return Promise.resolve();
+      },
+    });
+  },
+}));
 
 type Handler = (init: RequestInit | undefined) => Response;
 
@@ -127,6 +149,139 @@ describe('library', () => {
     expect(((form as FormData).get('file') as File).name).toBe('Crypt.png');
     // The browser chooses the multipart content type.
     expect(post?.[1]?.headers).toBeUndefined();
+  });
+
+  describe('PDF maps', () => {
+    beforeEach(() => {
+      pdfState.pages = 3;
+      pdfState.rasterized = [];
+      pdfState.closed = 0;
+    });
+
+    function pdfServer() {
+      let assets: Asset[] = [];
+      const fetchSpy = mockServer({
+        'GET /api/auth/session': signedIn,
+        'GET /api/assets': () => library(assets),
+        'POST /api/assets': (init) => {
+          const file = (init?.body as FormData).get('file') as File;
+          assets = [
+            ...assets,
+            asset(`a${String(assets.length + 1)}`, file.name.replace(/\.png$/, ''), 'map'),
+          ];
+          return Response.json(assets.at(-1), { status: 201 });
+        },
+      });
+      return fetchSpy;
+    }
+
+    it('imports each chosen page of a multipage PDF as its own map', async () => {
+      const fetchSpy = pdfServer();
+      const user = userEvent.setup({ applyAccept: false });
+      renderAt('/library');
+      await screen.findByText(/No images yet/);
+      await user.upload(
+        screen.getByLabelText('Upload images'),
+        new File(['%PDF'], 'Atlas.pdf', { type: 'application/pdf' }),
+      );
+      const dialog = await screen.findByRole('dialog', { name: 'Choose pages from Atlas.pdf' });
+      const submit = within(dialog).getByRole('button', { name: 'Import map' });
+      expect(submit).toBeDisabled();
+      await user.click(within(dialog).getByRole('checkbox', { name: /Page 3/ }));
+      await user.click(within(dialog).getByRole('checkbox', { name: /Page 1/ }));
+      await user.click(within(dialog).getByRole('button', { name: 'Import 2 maps' }));
+      await waitFor(() => {
+        expect(pdfState.rasterized).toEqual(['Atlas page 1.png', 'Atlas page 3.png']);
+      });
+      expect(await screen.findByRole('listitem', { name: 'Atlas page 3' })).toBeInTheDocument();
+      expect(fetchSpy.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(2);
+      expect(pdfState.closed).toBe(1);
+    });
+
+    it('imports nothing when the page choice is cancelled', async () => {
+      const fetchSpy = pdfServer();
+      const user = userEvent.setup({ applyAccept: false });
+      renderAt('/library');
+      await screen.findByText(/No images yet/);
+      await user.upload(
+        screen.getByLabelText('Upload images'),
+        new File(['%PDF'], 'Atlas.pdf', { type: 'application/pdf' }),
+      );
+      const dialog = await screen.findByRole('dialog', { name: /Choose pages/ });
+      await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => {
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      });
+      expect(fetchSpy.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(0);
+      expect(pdfState.closed).toBe(1);
+    });
+
+    it('imports a single-page PDF without asking', async () => {
+      pdfState.pages = 1;
+      pdfServer();
+      const user = userEvent.setup({ applyAccept: false });
+      renderAt('/library');
+      await screen.findByText(/No images yet/);
+      await user.upload(
+        screen.getByLabelText('Upload images'),
+        new File(['%PDF'], 'Cave.pdf', { type: 'application/pdf' }),
+      );
+      expect(await screen.findByRole('listitem', { name: 'Cave' })).toBeInTheDocument();
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(pdfState.rasterized).toEqual(['Cave.png']);
+    });
+
+    it('limits how many pages one import can take', async () => {
+      pdfState.pages = 25;
+      pdfServer();
+      const user = userEvent.setup({ applyAccept: false });
+      renderAt('/library');
+      await screen.findByText(/No images yet/);
+      await user.upload(
+        screen.getByLabelText('Upload images'),
+        new File(['%PDF'], 'Atlas.pdf', { type: 'application/pdf' }),
+      );
+      const dialog = await screen.findByRole('dialog', { name: /Choose pages/ });
+      for (let page = 1; page <= 20; page++) {
+        await user.click(
+          within(dialog).getByRole('checkbox', { name: new RegExp(`Page ${String(page)}$`) }),
+        );
+      }
+      expect(within(dialog).getByRole('checkbox', { name: /Page 21/ })).toBeDisabled();
+    });
+
+    it('explains a PDF that cannot be read', async () => {
+      pdfServer();
+      const user = userEvent.setup({ applyAccept: false });
+      renderAt('/library');
+      await screen.findByText(/No images yet/);
+      await user.upload(
+        screen.getByLabelText('Upload images'),
+        new File(['nope'], 'bad.pdf', { type: 'application/pdf' }),
+      );
+      expect(await screen.findByRole('alert')).toHaveTextContent('Could not import the PDF page');
+    });
+  });
+
+  it('accepts a JPEG the browser reports without a type, leaving the check to the server', async () => {
+    let assets: Asset[] = [];
+    const fetchSpy = mockServer({
+      'GET /api/auth/session': signedIn,
+      'GET /api/assets': () => library(assets),
+      'POST /api/assets': () => {
+        assets = [asset('a4', 'Photo', 'map')];
+        return Response.json(assets[0], { status: 201 });
+      },
+    });
+    const user = userEvent.setup({ applyAccept: false });
+    renderAt('/library');
+    await screen.findByText(/No images yet/);
+    await user.upload(
+      screen.getByLabelText('Upload images'),
+      new File(['jpeg bytes'], 'Photo.JPG', { type: '' }),
+    );
+    expect(await screen.findByRole('listitem', { name: 'Photo' })).toBeInTheDocument();
+    expect(fetchSpy.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
   });
 
   it('explains rejected uploads without losing the others', async () => {

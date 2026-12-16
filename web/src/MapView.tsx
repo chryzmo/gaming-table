@@ -100,6 +100,7 @@ export function MapView({
   visibleArea = null,
   children,
   viewRef,
+  onBackgroundClick,
 }: {
   src: string;
   width: number;
@@ -114,6 +115,8 @@ export function MapView({
    */
   children?: (scale: number) => ReactNode;
   viewRef?: RefObject<MapViewHandle | null>;
+  /** A click (not a pan or pinch) on the map itself, not on its content. */
+  onBackgroundClick?: () => void;
 }) {
   const boxRef = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState<Size>({ width: 0, height: 0 });
@@ -212,8 +215,16 @@ export function MapView({
 
   // Pointers: one drags, two pinch.
   const pointers = useRef(new Map<number, { x: number; y: number }>());
+  // A press that hasn't travelled (or been joined by a second pointer) is a click.
+  const press = useRef<{ id: number; x: number; y: number; click: boolean } | null>(null);
   const onPointerDown = (e: React.PointerEvent) => {
     if (e.button !== 0) return;
+    press.current = {
+      id: e.pointerId,
+      x: e.clientX,
+      y: e.clientY,
+      click: pointers.current.size === 0,
+    };
     e.currentTarget.setPointerCapture(e.pointerId);
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
   };
@@ -221,6 +232,9 @@ export function MapView({
     const ps = pointers.current;
     const prev = ps.get(e.pointerId);
     if (!prev) return;
+    const p = press.current;
+    if (p?.click && Math.hypot(e.clientX - p.x, e.clientY - p.y) >= 3) p.click = false;
+    if (ps.size > 1 && p) p.click = false;
     const el = boxRef.current;
     if (!el) return;
     if (ps.size === 1) {
@@ -244,6 +258,10 @@ export function MapView({
   };
   const onPointerUp = (e: React.PointerEvent) => {
     pointers.current.delete(e.pointerId);
+    const p = press.current;
+    if (p?.id !== e.pointerId) return;
+    press.current = null;
+    if (e.type === 'pointerup' && p.click) onBackgroundClick?.();
   };
 
   const zoomCentre = (factor: number) => {
