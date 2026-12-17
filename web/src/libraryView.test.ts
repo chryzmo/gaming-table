@@ -8,6 +8,7 @@ function asset(
   kind: Asset['kind'],
   created: string,
   campaigns: string[] = [],
+  folderId: string | null = null,
 ): Asset {
   return {
     id,
@@ -17,6 +18,7 @@ function asset(
     width: 100,
     height: 100,
     bytes: 1000,
+    folderId,
     createdAt: created,
     updatedAt: created,
     uses: campaigns.map((c, i) => ({
@@ -30,10 +32,10 @@ function asset(
   };
 }
 
-const crypt = asset('1', 'Crypt level 2', 'map', '2026-12-01T00:00:00Z', ['a']);
-const crypt10 = asset('2', 'Crypt level 10', 'map', '2026-12-03T00:00:00Z');
+const crypt = asset('1', 'Crypt level 2', 'map', '2026-12-01T00:00:00Z', ['a'], 'f1');
+const crypt10 = asset('2', 'Crypt level 10', 'map', '2026-12-03T00:00:00Z', [], 'f1');
 const wolf = asset('3', 'Wolf', 'token', '2026-12-02T00:00:00Z', ['a', 'b']);
-const harbour = asset('4', 'Harbour', 'map', '2026-12-04T00:00:00Z', ['b']);
+const harbour = asset('4', 'Harbour', 'map', '2026-12-04T00:00:00Z', ['b'], 'f2');
 const all = [crypt, crypt10, wolf, harbour];
 const ids = (xs: Asset[]) => xs.map((a) => a.id);
 
@@ -86,5 +88,12 @@ describe('library view', () => {
     expect(isNarrowed({ ...defaultView, query: ' ' })).toBe(false);
     expect(isNarrowed({ ...defaultView, query: 'x' })).toBe(true);
     expect(isNarrowed({ ...defaultView, usage: 'unused' })).toBe(true);
+  });
+
+  it('filters by folder, or by no folder', () => {
+    expect(ids(viewAssets(all, { ...defaultView, folder: 'f1' }))).toEqual(['2', '1']);
+    expect(ids(viewAssets(all, { ...defaultView, folder: 'none' }))).toEqual(['3']);
+    expect(ids(viewAssets(all, { ...defaultView, folder: 'gone' }))).toEqual([]);
+    expect(isNarrowed({ ...defaultView, folder: 'f1' })).toBe(true);
   });
 });

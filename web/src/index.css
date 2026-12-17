@@ -612,6 +612,26 @@ button:disabled {
   min-width: 12rem;
 }
 
+.folder-manager > summary {
+  cursor: pointer;
+  width: fit-content;
+}
+
+.folder-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.4rem;
+}
+
+.folder-list > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.75rem;
+}
+
 .upload-list {
   list-style: none;
   margin: 0;

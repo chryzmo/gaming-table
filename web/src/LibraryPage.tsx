@@ -13,8 +13,10 @@ import {
   type AssetKind,
   type AssetUse,
   type AssetLibrary,
+  type Folder,
 } from './api.ts';
 import { ConfirmDialog } from './ConfirmDialog.tsx';
+import { FolderManager } from './FolderManager.tsx';
 import { MoreIcon } from './icons.tsx';
 import type { PdfMap } from './pdfMap.ts';
 import { PdfPagePicker } from './PdfPagePicker.tsx';
@@ -127,6 +129,8 @@ function uploadError(err: unknown, lib: AssetLibrary): string {
         return `Files can be at most ${formatBytes(lib.maxUploadBytes)}.`;
       case 'quota_exceeded':
         return 'Your library is full. Delete some images to make room.';
+      case 'invalid_folder':
+        return 'That folder no longer exists. Choose another and try again.';
       case 'limit_reached':
         return `You can keep at most ${String(lib.usage.maxCount)} images.`;
       case 'rate_limited':
@@ -142,6 +146,8 @@ export function LibraryPage({ atTable = false }: { atTable?: boolean }) {
   const [view, setView] = useState(defaultView);
   const filter = view.kind;
   const [uploadKind, setUploadKind] = useState<AssetKind>('map');
+  // The folder uploads go into: a folder id, or '' for none.
+  const [uploadFolder, setUploadFolder] = useState('');
   const [uploads, setUploads] = useState<UploadItem[]>([]);
   const [dragging, setDragging] = useState(false);
   const nextKey = useRef(0);
@@ -181,6 +187,10 @@ export function LibraryPage({ atTable = false }: { atTable?: boolean }) {
     }
   }
 
+  // A folder deleted since it was chosen no longer receives uploads.
+  const folderFor = (lib: AssetLibrary) =>
+    lib.folders.some((f) => f.id === uploadFolder) ? uploadFolder : null;
+
   async function uploadFile(file: File, lib: AssetLibrary) {
     const key = nextKey.current++;
     let error: string | null = null;
@@ -204,7 +214,7 @@ export function LibraryPage({ atTable = false }: { atTable?: boolean }) {
     };
     if (!pdf) {
       try {
-        await uploadAsset(file, uploadKind);
+        await uploadAsset(file, uploadKind, undefined, folderFor(lib));
         setUploads((u) => u.filter((x) => x.key !== key));
       } catch (err) {
         fail(err, key);
@@ -243,7 +253,7 @@ export function LibraryPage({ atTable = false }: { atTable?: boolean }) {
           if (image.size > lib.maxUploadBytes) {
             throw new ApiError(0, 'pdf_image_too_large', 'Converted map is too large');
           }
-          await uploadAsset(image, uploadKind);
+          await uploadAsset(image, uploadKind, undefined, folderFor(lib));
           setUploads((u) => u.filter((x) => x.key !== pageKey));
         } catch (err) {
           fail(err, pageKey);
@@ -282,7 +292,13 @@ export function LibraryPage({ atTable = false }: { atTable?: boolean }) {
     );
   }
   const { lib } = state;
-  const shown = viewAssets(lib.assets, view);
+  // A folder that was deleted no longer narrows the view.
+  const folderGone =
+    view.folder !== 'all' &&
+    view.folder !== 'none' &&
+    !lib.folders.some((f) => f.id === view.folder);
+  const activeView = folderGone ? { ...view, folder: 'all' } : view;
+  const shown = viewAssets(lib.assets, activeView);
   const campaigns = campaignsUsing(lib.assets);
 
   return (
@@ -346,6 +362,24 @@ export function LibraryPage({ atTable = false }: { atTable?: boolean }) {
             ))}
           </select>
         </label>
+        {lib.folders.length > 0 && (
+          <label className="inline-select">
+            Upload into
+            <select
+              value={folderFor(lib) ?? ''}
+              onChange={(e) => {
+                setUploadFolder(e.target.value);
+              }}
+            >
+              <option value="">No folder</option>
+              {lib.folders.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
       </div>
 
       {picking && (
@@ -411,6 +445,27 @@ export function LibraryPage({ atTable = false }: { atTable?: boolean }) {
 
       <div className="library-tools">
         <label className="inline-select">
+          Folder
+          <select
+            value={activeView.folder}
+            onChange={(e) => {
+              setView((v) => ({ ...v, folder: e.target.value }));
+              // Uploads follow the folder being viewed; "Upload into" can still be changed.
+              setUploadFolder(
+                e.target.value === 'all' || e.target.value === 'none' ? '' : e.target.value,
+              );
+            }}
+          >
+            <option value="all">All folders</option>
+            <option value="none">No folder</option>
+            {lib.folders.map((f) => (
+              <option key={f.id} value={f.id}>
+                {f.name} ({f.count})
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="inline-select">
           Search
           <input
             type="search"
@@ -454,14 +509,19 @@ export function LibraryPage({ atTable = false }: { atTable?: boolean }) {
         </label>
       </div>
 
-      {isNarrowed(view) && (
+      <details className="folder-manager">
+        <summary>Manage folders</summary>
+        <FolderManager folders={lib.folders} onChanged={() => void reload()} />
+      </details>
+
+      {isNarrowed(activeView) && (
         <p className="hint" role="status">
           {shown.length} of {lib.assets.length} shown.{' '}
           <button
             type="button"
             className="ghost"
             onClick={() => {
-              setView((v) => ({ ...v, query: '', usage: 'any' }));
+              setView((v) => ({ ...v, query: '', usage: 'any', folder: 'all' }));
             }}
           >
             Clear search and filters
@@ -473,14 +533,20 @@ export function LibraryPage({ atTable = false }: { atTable?: boolean }) {
         <p className="hint">
           {lib.assets.length === 0
             ? 'No images yet. Upload your first map above.'
-            : isNarrowed(view)
+            : isNarrowed(activeView)
               ? 'Nothing matches.'
               : 'None here.'}
         </p>
       ) : (
         <ul className="asset-grid" aria-label="Images">
           {shown.map((a) => (
-            <AssetCard key={a.id} asset={a} linkScenes={!atTable} onChanged={() => void reload()} />
+            <AssetCard
+              key={a.id}
+              asset={a}
+              folders={lib.folders}
+              linkScenes={!atTable}
+              onChanged={() => void reload()}
+            />
           ))}
         </ul>
       )}
@@ -490,35 +556,48 @@ export function LibraryPage({ atTable = false }: { atTable?: boolean }) {
 
 function AssetCard({
   asset,
+  folders,
   onChanged,
   linkScenes,
 }: {
   asset: Asset;
+  folders: Folder[];
   onChanged: () => void;
   linkScenes: boolean;
 }) {
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(asset.name);
   const [kind, setKind] = useState<AssetKind>(asset.kind);
+  const [folderId, setFolderId] = useState(asset.folderId ?? '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [deleteError, setDeleteError] = useState('Could not delete. Try again.');
   const menuRef = useRef<HTMLButtonElement>(null);
+  const folderName = folders.find((f) => f.id === asset.folderId)?.name;
 
   async function save(e: SubmitEvent<HTMLFormElement>) {
     e.preventDefault();
     setSaving(true);
     setError(null);
     try {
-      await updateAsset(asset.id, kind, name);
+      // Only send the folder when it changed, so a folder deleted since the
+      // page loaded cannot fail an unrelated rename.
+      await updateAsset(
+        asset.id,
+        kind,
+        name,
+        folderId === (asset.folderId ?? '') ? undefined : folderId === '' ? null : folderId,
+      );
       setEditing(false);
       onChanged();
     } catch (err) {
       setError(
         err instanceof ApiError && err.code === 'invalid_name'
           ? `Enter a name of 1–${String(maxAssetNameChars)} characters.`
-          : 'Could not save. Try again.',
+          : err instanceof ApiError && err.code === 'invalid_folder'
+            ? 'That folder no longer exists. Reload the page and try again.'
+            : 'Could not save. Try again.',
       );
     } finally {
       setSaving(false);
@@ -558,6 +637,22 @@ function AssetCard({
               ))}
             </select>
           </label>
+          <label>
+            Folder
+            <select
+              value={folderId}
+              onChange={(e) => {
+                setFolderId(e.target.value);
+              }}
+            >
+              <option value="">No folder</option>
+              {folders.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.name}
+                </option>
+              ))}
+            </select>
+          </label>
           {error && (
             <p role="alert" className="error">
               {error}
@@ -574,6 +669,7 @@ function AssetCard({
                 setEditing(false);
                 setName(asset.name);
                 setKind(asset.kind);
+                setFolderId(asset.folderId ?? '');
                 setError(null);
               }}
             >
@@ -588,6 +684,7 @@ function AssetCard({
             <span className="hint">
               {kindLabel[asset.kind]} · {asset.width}×{asset.height} · {formatBytes(asset.bytes)}
             </span>
+            {folderName && <span className="hint">In folder “{folderName}”</span>}
             {asset.uses.length === 0 ? (
               <span className="hint">Not in any scene</span>
             ) : (
