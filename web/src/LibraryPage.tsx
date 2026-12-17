@@ -391,6 +391,8 @@ export function LibraryPage({ atTable = false }: { atTable?: boolean }) {
             aria-pressed={filter === k}
             onClick={() => {
               setFilter(k);
+              // Uploads follow the tab being viewed; "Upload as" can still be changed.
+              if (k !== 'all') setUploadKind(k);
             }}
           >
             {k === 'all' ? 'All' : kindPlural[k]}
