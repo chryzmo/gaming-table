@@ -125,6 +125,48 @@ describe('library', () => {
     expect(screen.getByRole('button', { name: 'Tokens' })).toHaveAttribute('aria-pressed', 'true');
   });
 
+  it('searches, filters by use and sorts the library', async () => {
+    mockServer({
+      'GET /api/auth/session': signedIn,
+      'GET /api/assets': () =>
+        library([
+          asset('a1', 'Crypt', 'map', [crypt]),
+          asset('a2', 'Tomb', 'map', [tomb]),
+          asset('a3', 'Old Mill', 'map'),
+          asset('a4', 'Wolf', 'token'),
+        ]),
+    });
+    const user = userEvent.setup();
+    renderAt('/library');
+    await screen.findByRole('list', { name: 'Images' });
+    // The grid is replaced while nothing matches, so look it up each time.
+    const names = () =>
+      Array.from(screen.getByRole('list', { name: 'Images' }).querySelectorAll(':scope > li')).map(
+        (li) => li.getAttribute('aria-label'),
+      );
+    expect(names()).toHaveLength(4);
+
+    await user.type(screen.getByRole('searchbox', { name: 'Search' }), 'o');
+    // The assets share a creation time, so ties fall back to name order.
+    expect(names()).toEqual(['Old Mill', 'Tomb', 'Wolf']);
+    expect(screen.getByRole('status')).toHaveTextContent('3 of 4 shown.');
+
+    await user.selectOptions(screen.getByLabelText('Used in'), 'Nothing (unused)');
+    expect(names()).toEqual(['Old Mill', 'Wolf']);
+    await user.selectOptions(screen.getByLabelText('Sort'), 'Name');
+    expect(names()).toEqual(['Old Mill', 'Wolf']);
+
+    await user.type(screen.getByRole('searchbox', { name: 'Search' }), 'zzz');
+    expect(screen.getByText('Nothing matches.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Clear search and filters' }));
+    expect(names()).toHaveLength(4);
+    expect(screen.getByRole('searchbox', { name: 'Search' })).toHaveValue('');
+
+    // Campaigns that use images are offered by name.
+    await user.selectOptions(screen.getByLabelText('Used in'), 'Abbey');
+    expect(names()).toEqual(['Crypt']);
+  });
+
   it('uploads as the kind being viewed, until changed', async () => {
     mockServer({ 'GET /api/auth/session': signedIn, 'GET /api/assets': () => library([]) });
     const user = userEvent.setup();

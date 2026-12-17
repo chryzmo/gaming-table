@@ -18,6 +18,13 @@ import { ConfirmDialog } from './ConfirmDialog.tsx';
 import { MoreIcon } from './icons.tsx';
 import type { PdfMap } from './pdfMap.ts';
 import { PdfPagePicker } from './PdfPagePicker.tsx';
+import {
+  campaignsUsing,
+  defaultView,
+  isNarrowed,
+  viewAssets,
+  type LibrarySort,
+} from './libraryView.ts';
 import { Popover } from './Popover.tsx';
 
 type LoadState =
@@ -132,7 +139,8 @@ function uploadError(err: unknown, lib: AssetLibrary): string {
 /** The DM's image library: maps, tokens and images for any campaign. */
 export function LibraryPage({ atTable = false }: { atTable?: boolean }) {
   const [state, setState] = useState<LoadState>({ status: 'loading' });
-  const [filter, setFilter] = useState<AssetKind | 'all'>('all');
+  const [view, setView] = useState(defaultView);
+  const filter = view.kind;
   const [uploadKind, setUploadKind] = useState<AssetKind>('map');
   const [uploads, setUploads] = useState<UploadItem[]>([]);
   const [dragging, setDragging] = useState(false);
@@ -274,7 +282,8 @@ export function LibraryPage({ atTable = false }: { atTable?: boolean }) {
     );
   }
   const { lib } = state;
-  const shown = filter === 'all' ? lib.assets : lib.assets.filter((a) => a.kind === filter);
+  const shown = viewAssets(lib.assets, view);
+  const campaigns = campaignsUsing(lib.assets);
 
   return (
     <section aria-labelledby={headingId} className="stack">
@@ -390,7 +399,7 @@ export function LibraryPage({ atTable = false }: { atTable?: boolean }) {
             className="chip-button"
             aria-pressed={filter === k}
             onClick={() => {
-              setFilter(k);
+              setView((v) => ({ ...v, kind: k }));
               // Uploads follow the tab being viewed; "Upload as" can still be changed.
               if (k !== 'all') setUploadKind(k);
             }}
@@ -400,9 +409,73 @@ export function LibraryPage({ atTable = false }: { atTable?: boolean }) {
         ))}
       </div>
 
+      <div className="library-tools">
+        <label className="inline-select">
+          Search
+          <input
+            type="search"
+            value={view.query}
+            placeholder="Name"
+            onChange={(e) => {
+              setView((v) => ({ ...v, query: e.target.value }));
+            }}
+          />
+        </label>
+        <label className="inline-select">
+          Used in
+          <select
+            value={view.usage}
+            onChange={(e) => {
+              setView((v) => ({ ...v, usage: e.target.value }));
+            }}
+          >
+            <option value="any">Anywhere</option>
+            <option value="unused">Nothing (unused)</option>
+            {campaigns.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="inline-select">
+          Sort
+          <select
+            value={view.sort}
+            onChange={(e) => {
+              setView((v) => ({ ...v, sort: e.target.value as LibrarySort }));
+            }}
+          >
+            <option value="newest">Newest first</option>
+            <option value="oldest">Oldest first</option>
+            <option value="name">Name</option>
+            <option value="most-used">Most used</option>
+          </select>
+        </label>
+      </div>
+
+      {isNarrowed(view) && (
+        <p className="hint" role="status">
+          {shown.length} of {lib.assets.length} shown.{' '}
+          <button
+            type="button"
+            className="ghost"
+            onClick={() => {
+              setView((v) => ({ ...v, query: '', usage: 'any' }));
+            }}
+          >
+            Clear search and filters
+          </button>
+        </p>
+      )}
+
       {shown.length === 0 ? (
         <p className="hint">
-          {lib.assets.length === 0 ? 'No images yet. Upload your first map above.' : 'None here.'}
+          {lib.assets.length === 0
+            ? 'No images yet. Upload your first map above.'
+            : isNarrowed(view)
+              ? 'Nothing matches.'
+              : 'None here.'}
         </p>
       ) : (
         <ul className="asset-grid" aria-label="Images">
