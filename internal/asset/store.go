@@ -53,13 +53,15 @@ var (
 
 // Asset describes an image in a DM's library.
 type Asset struct {
-	ID        string    `json:"id"`
-	Kind      string    `json:"kind"`
-	Name      string    `json:"name"`
-	MIME      string    `json:"mime"`
-	Width     int       `json:"width"`
-	Height    int       `json:"height"`
-	Bytes     int64     `json:"bytes"`
+	ID     string `json:"id"`
+	Kind   string `json:"kind"`
+	Name   string `json:"name"`
+	MIME   string `json:"mime"`
+	Width  int    `json:"width"`
+	Height int    `json:"height"`
+	Bytes  int64  `json:"bytes"`
+	// FolderID is the folder holding the image, or nil.
+	FolderID  *string   `json:"folderId"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
 	// Uses lists the scenes showing the image, as their map or on tokens.
@@ -172,12 +174,12 @@ func NewStore(db *sql.DB, dir string, limits Limits) (*Store, error) {
 // Limits returns the configured upload limits.
 func (s *Store) Limits() Limits { return s.limits }
 
-const columns = `id, kind, name, mime, width, height, bytes, sha256, created_at, updated_at`
+const columns = `id, kind, name, mime, width, height, bytes, sha256, created_at, updated_at, folder_id`
 
 func scan(row interface{ Scan(...any) error }) (Asset, error) {
 	var a Asset
 	var created, updated int64
-	if err := row.Scan(&a.ID, &a.Kind, &a.Name, &a.MIME, &a.Width, &a.Height, &a.Bytes, &a.sha256, &created, &updated); err != nil {
+	if err := row.Scan(&a.ID, &a.Kind, &a.Name, &a.MIME, &a.Width, &a.Height, &a.Bytes, &a.sha256, &created, &updated, &a.FolderID); err != nil {
 		return Asset{}, err
 	}
 	a.CreatedAt, a.UpdatedAt = time.UnixMilli(created).UTC(), time.UnixMilli(updated).UTC()
@@ -306,8 +308,8 @@ func (s *Store) path(id string) string {
 }
 
 // Create validates an uploaded image, removes its metadata and adds it to
-// the DM's library. r is read up to the upload limit.
-func (s *Store) Create(ctx context.Context, dmID, kind, name string, r io.Reader) (Asset, error) {
+// the DM's library, in the folder if given. r is read up to the upload limit.
+func (s *Store) Create(ctx context.Context, dmID, kind, name string, folderID *string, r io.Reader) (Asset, error) {
 	if !validKind(kind) {
 		return Asset{}, ErrInvalidKind
 	}
@@ -331,7 +333,7 @@ func (s *Store) Create(ctx context.Context, dmID, kind, name string, r io.Reader
 	a := Asset{
 		ID: token.NewID(), Kind: kind, Name: name, MIME: img.MIME,
 		Width: img.Width, Height: img.Height, Bytes: int64(len(img.Data)),
-		CreatedAt: now, UpdatedAt: now, Uses: []Use{}, sha256: hex.EncodeToString(sum[:]),
+		CreatedAt: now, UpdatedAt: now, FolderID: folderID, Uses: []Use{}, sha256: hex.EncodeToString(sum[:]),
 	}
 
 	// Write the file first, under a temporary name, then record it. If the
@@ -359,8 +361,13 @@ func (s *Store) Create(ctx context.Context, dmID, kind, name string, r io.Reader
 	if used+a.Bytes > s.limits.QuotaBytes {
 		return Asset{}, ErrQuota
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO assets (`+columns+`, dm_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		a.ID, a.Kind, a.Name, a.MIME, a.Width, a.Height, a.Bytes, a.sha256, now.UnixMilli(), now.UnixMilli(), dmID); err != nil {
+	if folderID != nil {
+		if err := folderOwned(ctx, tx, dmID, *folderID); err != nil {
+			return Asset{}, err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO assets (`+columns+`, dm_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		a.ID, a.Kind, a.Name, a.MIME, a.Width, a.Height, a.Bytes, a.sha256, now.UnixMilli(), now.UnixMilli(), folderID, dmID); err != nil {
 		return Asset{}, fmt.Errorf("insert asset: %w", err)
 	}
 	if err := os.Rename(tmp, s.path(a.ID)); err != nil {
@@ -373,8 +380,16 @@ func (s *Store) Create(ctx context.Context, dmID, kind, name string, r io.Reader
 	return a, nil
 }
 
-// Update changes an asset's name and kind.
-func (s *Store) Update(ctx context.Context, dmID, id, kind, name string) (Asset, error) {
+// FolderChange says whether an update moves the image to another folder.
+// The zero value leaves it where it is; Set with a nil ID takes it out of
+// its folder.
+type FolderChange struct {
+	Set bool
+	ID  *string
+}
+
+// Update changes an asset's name and kind, and optionally its folder.
+func (s *Store) Update(ctx context.Context, dmID, id, kind, name string, folder FolderChange) (Asset, error) {
 	if !validKind(kind) {
 		return Asset{}, ErrInvalidKind
 	}
@@ -382,13 +397,27 @@ func (s *Store) Update(ctx context.Context, dmID, id, kind, name string) (Asset,
 	if err != nil {
 		return Asset{}, err
 	}
-	res, err := s.db.ExecContext(ctx, `UPDATE assets SET kind = ?, name = ?, updated_at = ? WHERE id = ? AND dm_id = ?`,
-		kind, name, s.now().UTC().UnixMilli(), id, dmID)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Asset{}, fmt.Errorf("begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if folder.Set && folder.ID != nil {
+		if err := folderOwned(ctx, tx, dmID, *folder.ID); err != nil {
+			return Asset{}, err
+		}
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE assets SET kind = ?, name = ?, updated_at = ?,
+		folder_id = CASE WHEN ? THEN ? ELSE folder_id END WHERE id = ? AND dm_id = ?`,
+		kind, name, s.now().UTC().UnixMilli(), folder.Set, folder.ID, id, dmID)
 	if err != nil {
 		return Asset{}, fmt.Errorf("update asset: %w", err)
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return Asset{}, ErrNotFound
+	}
+	if err := tx.Commit(); err != nil {
+		return Asset{}, fmt.Errorf("commit: %w", err)
 	}
 	return s.Get(ctx, dmID, id)
 }

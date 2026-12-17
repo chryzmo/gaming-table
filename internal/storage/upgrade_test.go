@@ -30,8 +30,8 @@ var samples = map[int][]string{
 		`INSERT INTO guests VALUES ('g1', 'c1', 'Grog', x'bb01', 33, 34)`,
 	},
 	4: {
-		`INSERT INTO assets VALUES ('a1', 'dm1', 'map', 'Cave', 'image/png', 400, 300, 1234, 'abc', 40, 41)`,
-		`INSERT INTO assets VALUES ('a2', 'dm1', 'token', 'Wolf', 'image/webp', 64, 64, 99, 'def', 42, 42)`,
+		`INSERT INTO assets (id, dm_id, kind, name, mime, width, height, bytes, sha256, created_at, updated_at) VALUES ('a1', 'dm1', 'map', 'Cave', 'image/png', 400, 300, 1234, 'abc', 40, 41)`,
+		`INSERT INTO assets (id, dm_id, kind, name, mime, width, height, bytes, sha256, created_at, updated_at) VALUES ('a2', 'dm1', 'token', 'Wolf', 'image/webp', 64, 64, 99, 'def', 42, 42)`,
 	},
 	5: {
 		`INSERT INTO scenes (id, campaign_id, asset_id, name, created_at, updated_at) VALUES ('s1', 'c1', 'a1', 'Crypt', 50, 51)`,
@@ -49,6 +49,11 @@ var samples = map[int][]string{
 	8: {
 		`INSERT INTO scenes (id, campaign_id, asset_id, name, created_at, updated_at, visible_x, visible_y, visible_width, visible_height)
 			VALUES ('s2', 'c1', 'a1', 'Hall', 80, 80, 0, 10.5, 200, 100)`,
+	},
+	9: {
+		`INSERT INTO folders VALUES ('f1', 'dm1', 'Crypts', 90, 90)`,
+		`INSERT INTO folders VALUES ('f2', 'dm2', 'crypts', 91, 91)`,
+		`UPDATE assets SET folder_id = 'f1' WHERE id = 'a2'`,
 	},
 }
 
@@ -152,6 +157,7 @@ func TestUpgradeFromEveryEarlierVersion(t *testing.T) {
 	// Defaults of the columns later migrations add, for rows that predate them.
 	added := map[string]map[string]any{
 		"tokens": {"art": nil},
+		"assets": {"folder_id": nil},
 		"scenes": {"visible_x": nil, "visible_y": nil, "visible_width": nil, "visible_height": nil},
 	}
 

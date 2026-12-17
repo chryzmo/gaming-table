@@ -3,6 +3,7 @@ package asset
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"mime/multipart"
 	"net/http"
@@ -327,5 +328,158 @@ func TestNewStoreRemovesInterruptedUploads(t *testing.T) {
 	entries, _ := os.ReadDir(dir)
 	if len(entries) != 1 || entries[0].Name() != "bbbbbbbbbbbbbbbbbbbbbbbbbb" {
 		t.Fatalf("left %v (only temporary files may be removed)", entries)
+	}
+}
+
+func (f *fixture) newFolder(t *testing.T, c *http.Cookie, name string) Folder {
+	t.Helper()
+	rec := f.json("POST", "/api/folders", `{"name":"`+name+`"}`, c)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create folder %q: %d %s", name, rec.Code, rec.Body)
+	}
+	return decode[Folder](t, rec)
+}
+
+func TestFolderLifecycle(t *testing.T) {
+	f := newFixture(t, roomy)
+	crypts := f.newFolder(t, f.aliceC, "  Crypts ")
+	if crypts.Name != "Crypts" || crypts.Count != 0 {
+		t.Fatalf("created %+v", crypts)
+	}
+	f.newFolder(t, f.aliceC, "Atlas")
+
+	// Uploading into a folder, and the listing's counts, order and folderId.
+	a := decode[Asset](t, f.upload(t, f.aliceC, "a.png", pngOf(t, 8, 8), map[string]string{"kind": "map", "folderId": crypts.ID}))
+	if a.FolderID == nil || *a.FolderID != crypts.ID {
+		t.Fatalf("uploaded asset: %+v", a)
+	}
+	loose := decode[Asset](t, f.upload(t, f.aliceC, "b.png", pngOf(t, 8, 8), map[string]string{"kind": "map"}))
+	if loose.FolderID != nil {
+		t.Fatalf("loose asset has folder %v", *loose.FolderID)
+	}
+	list := decode[ListResponse](t, f.get("/api/assets", f.aliceC))
+	if len(list.Folders) != 2 || list.Folders[0].Name != "Atlas" || list.Folders[1].Name != "Crypts" ||
+		list.Folders[0].Count != 0 || list.Folders[1].Count != 1 {
+		t.Fatalf("folders %+v", list.Folders)
+	}
+
+	// Updating without folderId keeps the folder; null clears it; an ID moves it.
+	base := "/api/assets/" + a.ID
+	if got := decode[Asset](t, f.json("PATCH", base, `{"kind":"map","name":"renamed"}`, f.aliceC)); got.FolderID == nil || *got.FolderID != crypts.ID {
+		t.Fatalf("omitted folderId changed folder: %+v", got)
+	}
+	if got := decode[Asset](t, f.json("PATCH", base, `{"kind":"map","name":"renamed","folderId":null}`, f.aliceC)); got.FolderID != nil {
+		t.Fatalf("null folderId kept folder: %+v", got)
+	}
+	if got := decode[Asset](t, f.json("PATCH", base, `{"kind":"map","name":"renamed","folderId":"`+crypts.ID+`"}`, f.aliceC)); got.FolderID == nil || *got.FolderID != crypts.ID {
+		t.Fatalf("folderId did not move asset: %+v", got)
+	}
+
+	// Rename, including to a different case of itself; a clash is refused.
+	if rec := f.json("PATCH", "/api/folders/"+crypts.ID, `{"name":"CRYPTS"}`, f.aliceC); rec.Code != 200 || decode[Folder](t, rec).Count != 1 {
+		t.Fatalf("rename: %d %s", rec.Code, rec.Body)
+	}
+	if rec := f.json("PATCH", "/api/folders/"+crypts.ID, `{"name":"atlas"}`, f.aliceC); rec.Code != http.StatusConflict || errCode(rec) != "folder_name_taken" {
+		t.Fatalf("clashing rename: %d %s", rec.Code, rec.Body)
+	}
+	if rec := f.json("POST", "/api/folders", `{"name":"ATLAS"}`, f.aliceC); rec.Code != http.StatusConflict || errCode(rec) != "folder_name_taken" {
+		t.Fatalf("duplicate create: %d %s", rec.Code, rec.Body)
+	}
+
+	// Deleting a folder keeps its images.
+	if rec := f.do(httptest.NewRequest("DELETE", "/api/folders/"+crypts.ID, nil), f.aliceC, ""); rec.Code != http.StatusNoContent {
+		t.Fatalf("delete folder: %d", rec.Code)
+	}
+	if got := decode[Asset](t, f.get(base, f.aliceC)); got.FolderID != nil {
+		t.Fatalf("asset still in deleted folder: %+v", got)
+	}
+	list = decode[ListResponse](t, f.get("/api/assets", f.aliceC))
+	if len(list.Assets) != 2 || len(list.Folders) != 1 {
+		t.Fatalf("after delete: %d assets, %d folders", len(list.Assets), len(list.Folders))
+	}
+	if rec := f.do(httptest.NewRequest("DELETE", "/api/folders/"+crypts.ID, nil), f.aliceC, ""); rec.Code != http.StatusNotFound {
+		t.Fatalf("second delete: %d", rec.Code)
+	}
+}
+
+func TestFolderValidation(t *testing.T) {
+	f := newFixture(t, roomy)
+	for _, name := range []string{"", "   ", strings.Repeat("x", MaxFolderNameChars+1), "tab\there"} {
+		body, _ := json.Marshal(FolderRequest{Name: name})
+		if rec := f.json("POST", "/api/folders", string(body), f.aliceC); rec.Code != http.StatusUnprocessableEntity || errCode(rec) != "invalid_name" {
+			t.Errorf("%q: %d %s", name, rec.Code, rec.Body)
+		}
+	}
+	if rec := f.json("POST", "/api/folders", `{"name":"ok","extra":1}`, f.aliceC); rec.Code != http.StatusBadRequest {
+		t.Errorf("unknown field: %d", rec.Code)
+	}
+	// A folder name may be reused by another DM.
+	f.newFolder(t, f.aliceC, "Same")
+	f.newFolder(t, f.bobC, "same")
+}
+
+func TestFolderLimit(t *testing.T) {
+	f := newFixture(t, roomy)
+	for i := range MaxFoldersPerDM {
+		f.newFolder(t, f.aliceC, fmt.Sprintf("Folder %d", i))
+	}
+	if rec := f.json("POST", "/api/folders", `{"name":"one too many"}`, f.aliceC); rec.Code != http.StatusConflict || errCode(rec) != "limit_reached" {
+		t.Fatalf("over the limit: %d %s", rec.Code, rec.Body)
+	}
+	// Another DM is not affected.
+	f.newFolder(t, f.bobC, "Mine")
+}
+
+func TestFoldersArePrivateToTheirDM(t *testing.T) {
+	f := newFixture(t, roomy)
+	secret := f.newFolder(t, f.aliceC, "Secret plans")
+	a := decode[Asset](t, f.upload(t, f.aliceC, "a.png", pngOf(t, 8, 8), map[string]string{"kind": "map", "folderId": secret.ID}))
+	mine := decode[Asset](t, f.upload(t, f.bobC, "b.png", pngOf(t, 8, 8), map[string]string{"kind": "map"}))
+	folderURL := "/api/folders/" + secret.ID
+
+	// Bob cannot see, rename or delete Alice's folder; anonymous callers cannot either.
+	for _, c := range []*http.Cookie{nil, f.bobC} {
+		want := http.StatusNotFound
+		if c == nil {
+			want = http.StatusUnauthorized
+		}
+		for _, rec := range []*httptest.ResponseRecorder{
+			f.json("PATCH", folderURL, `{"name":"mine now"}`, c),
+			f.do(httptest.NewRequest("DELETE", folderURL, nil), c, ""),
+		} {
+			if rec.Code != want {
+				t.Errorf("cookie %v: got %d, want %d", c != nil, rec.Code, want)
+			}
+		}
+	}
+	if list := decode[ListResponse](t, f.get("/api/assets", f.bobC)); len(list.Folders) != 0 {
+		t.Fatalf("bob sees folders %+v", list.Folders)
+	}
+
+	// Bob cannot put his images into Alice's folder, by upload or update,
+	// and the answer is the same as for a folder that does not exist.
+	for _, id := range []string{secret.ID, "aaaaaaaaaaaaaaaaaaaaaaaaaa"} {
+		up := f.upload(t, f.bobC, "c.png", pngOf(t, 8, 8), map[string]string{"kind": "map", "folderId": id})
+		mv := f.json("PATCH", "/api/assets/"+mine.ID, `{"kind":"map","name":"x","folderId":"`+id+`"}`, f.bobC)
+		for _, rec := range []*httptest.ResponseRecorder{up, mv} {
+			if rec.Code != http.StatusUnprocessableEntity || errCode(rec) != "invalid_folder" {
+				t.Errorf("folder %s: %d %s", id, rec.Code, rec.Body)
+			}
+		}
+	}
+	// Nor can Bob move Alice's image.
+	if rec := f.json("PATCH", "/api/assets/"+a.ID, `{"kind":"map","name":"x","folderId":null}`, f.bobC); rec.Code != http.StatusNotFound {
+		t.Errorf("bob moves alice's asset: %d", rec.Code)
+	}
+
+	// Nothing of Alice's changed, and Bob gained no images.
+	if got := decode[Asset](t, f.get("/api/assets/"+a.ID, f.aliceC)); got.FolderID == nil || *got.FolderID != secret.ID {
+		t.Fatalf("alice's asset moved: %+v", got)
+	}
+	if list := decode[ListResponse](t, f.get("/api/assets", f.aliceC)); len(list.Folders) != 1 || list.Folders[0].Name != "Secret plans" || list.Folders[0].Count != 1 {
+		t.Fatalf("alice's folders: %+v", list.Folders)
+	}
+	if list := decode[ListResponse](t, f.get("/api/assets", f.bobC)); len(list.Assets) != 1 {
+		t.Fatalf("bob has %d images", len(list.Assets))
 	}
 }
