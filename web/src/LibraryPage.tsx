@@ -4,6 +4,7 @@ import {
   ApiError,
   assetFileURL,
   assetKinds,
+  createFolder,
   deleteAsset,
   listAssets,
   maxAssetNameChars,
@@ -19,7 +20,7 @@ import { ConfirmDialog } from './ConfirmDialog.tsx';
 import { FolderManager } from './FolderManager.tsx';
 import { MoreIcon } from './icons.tsx';
 import type { PdfMap } from './pdfMap.ts';
-import { PdfPagePicker } from './PdfPagePicker.tsx';
+import { PdfPagePicker, pdfFolderName } from './PdfPagePicker.tsx';
 import {
   campaignsUsing,
   defaultView,
@@ -150,6 +151,9 @@ export function LibraryPage({ atTable = false }: { atTable?: boolean }) {
   const [uploadFolder, setUploadFolder] = useState('');
   const [uploads, setUploads] = useState<UploadItem[]>([]);
   const [dragging, setDragging] = useState(false);
+  // Choosing several images to move into a folder together.
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const nextKey = useRef(0);
   const inputId = useId();
   const headingId = useId();
@@ -159,7 +163,7 @@ export function LibraryPage({ atTable = false }: { atTable?: boolean }) {
   const [picking, setPicking] = useState<{
     name: string;
     pdf: PdfMap;
-    done: (pages: number[] | null) => void;
+    done: (choice: { pages: number[]; intoFolder: boolean } | null) => void;
   } | null>(null);
 
   const reload = () =>
@@ -190,6 +194,20 @@ export function LibraryPage({ atTable = false }: { atTable?: boolean }) {
   // A folder deleted since it was chosen no longer receives uploads.
   const folderFor = (lib: AssetLibrary) =>
     lib.folders.some((f) => f.id === uploadFolder) ? uploadFolder : null;
+
+  // The folder for a multipage PDF's maps: the one already named after the
+  // file, else a new one. If it cannot be made the maps go where uploads
+  // normally do.
+  async function pdfFolder(filename: string, lib: AssetLibrary): Promise<string | null> {
+    const name = pdfFolderName(filename);
+    const existing = lib.folders.find((f) => f.name.toLowerCase() === name.toLowerCase());
+    if (existing) return existing.id;
+    try {
+      return (await createFolder(name)).id;
+    } catch {
+      return folderFor(lib);
+    }
+  }
 
   async function uploadFile(file: File, lib: AssetLibrary) {
     const key = nextKey.current++;
@@ -231,13 +249,15 @@ export function LibraryPage({ atTable = false }: { atTable?: boolean }) {
       return;
     }
     try {
-      const pages =
+      const choice =
         doc.pageCount === 1
-          ? [1]
-          : await new Promise<number[] | null>((done) => {
+          ? { pages: [1], intoFolder: false }
+          : await new Promise<{ pages: number[]; intoFolder: boolean } | null>((done) => {
               setPicking({ name: file.name, pdf: doc, done });
             });
       setPicking(null);
+      const pages = choice?.pages ?? null;
+      const folderId = choice?.intoFolder ? await pdfFolder(file.name, lib) : folderFor(lib);
       setUploads((u) => u.filter((x) => x.key !== key));
       for (const page of pages ?? []) {
         const pageKey = nextKey.current++;
@@ -253,7 +273,7 @@ export function LibraryPage({ atTable = false }: { atTable?: boolean }) {
           if (image.size > lib.maxUploadBytes) {
             throw new ApiError(0, 'pdf_image_too_large', 'Converted map is too large');
           }
-          await uploadAsset(image, uploadKind, undefined, folderFor(lib));
+          await uploadAsset(image, uploadKind, undefined, folderId);
           setUploads((u) => u.filter((x) => x.key !== pageKey));
         } catch (err) {
           fail(err, pageKey);
@@ -387,7 +407,9 @@ export function LibraryPage({ atTable = false }: { atTable?: boolean }) {
           name={picking.name}
           pdf={picking.pdf}
           returnFocusTo={chooserRef}
-          onChoose={picking.done}
+          onChoose={(pages, intoFolder) => {
+            picking.done({ pages, intoFolder });
+          }}
           onCancel={() => {
             picking.done(null);
           }}
@@ -529,6 +551,35 @@ export function LibraryPage({ atTable = false }: { atTable?: boolean }) {
         </p>
       )}
 
+      {lib.assets.length > 0 && (
+        <div className="library-tools">
+          <button
+            type="button"
+            className="secondary"
+            aria-pressed={selecting}
+            onClick={() => {
+              setSelecting(!selecting);
+              setSelected(new Set());
+            }}
+          >
+            {selecting ? 'Done selecting' : 'Select images'}
+          </button>
+          {selecting && (
+            <MoveBar
+              folders={lib.folders}
+              assets={lib.assets}
+              shown={shown}
+              selected={selected}
+              onSelect={setSelected}
+              onMoved={() => {
+                setSelected(new Set());
+                void reload();
+              }}
+            />
+          )}
+        </div>
+      )}
+
       {shown.length === 0 ? (
         <p className="hint">
           {lib.assets.length === 0
@@ -544,6 +595,15 @@ export function LibraryPage({ atTable = false }: { atTable?: boolean }) {
               key={a.id}
               asset={a}
               folders={lib.folders}
+              selecting={selecting}
+              selected={selected.has(a.id)}
+              onToggle={() => {
+                setSelected((s) => {
+                  const next = new Set(s);
+                  if (!next.delete(a.id)) next.add(a.id);
+                  return next;
+                });
+              }}
               linkScenes={!atTable}
               onChanged={() => void reload()}
             />
@@ -554,14 +614,99 @@ export function LibraryPage({ atTable = false }: { atTable?: boolean }) {
   );
 }
 
+/** Moves the chosen images into a folder, or out of any folder, in one go. */
+function MoveBar({
+  folders,
+  assets,
+  shown,
+  selected,
+  onSelect,
+  onMoved,
+}: {
+  folders: Folder[];
+  assets: Asset[];
+  shown: Asset[];
+  selected: ReadonlySet<string>;
+  onSelect: (ids: ReadonlySet<string>) => void;
+  onMoved: () => void;
+}) {
+  const [target, setTarget] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const chosen = assets.filter((a) => selected.has(a.id));
+
+  async function move() {
+    setBusy(true);
+    setError(null);
+    let failed = 0;
+    for (const a of chosen) {
+      try {
+        await updateAsset(a.id, a.kind, a.name, target === '' ? null : target);
+      } catch {
+        failed++;
+      }
+    }
+    setBusy(false);
+    if (failed > 0) {
+      setError(`Could not move ${String(failed)} of ${String(chosen.length)}. Try again.`);
+    }
+    onMoved();
+  }
+
+  return (
+    <>
+      <span role="status">{chosen.length} selected</span>
+      <button
+        type="button"
+        className="ghost"
+        onClick={() => {
+          onSelect(new Set(shown.map((a) => a.id)));
+        }}
+      >
+        Select all shown
+      </button>
+      <label className="inline-select">
+        Move to
+        <select
+          value={target}
+          onChange={(e) => {
+            setTarget(e.target.value);
+          }}
+        >
+          <option value="">No folder</option>
+          {folders.map((f) => (
+            <option key={f.id} value={f.id}>
+              {f.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <button type="button" disabled={busy || chosen.length === 0} onClick={() => void move()}>
+        {busy ? 'Moving…' : 'Move'}
+      </button>
+      {error && (
+        <span role="alert" className="error">
+          {error}
+        </span>
+      )}
+    </>
+  );
+}
+
 function AssetCard({
   asset,
   folders,
+  selecting,
+  selected,
+  onToggle,
   onChanged,
   linkScenes,
 }: {
   asset: Asset;
   folders: Folder[];
+  selecting: boolean;
+  selected: boolean;
+  onToggle: () => void;
   onChanged: () => void;
   linkScenes: boolean;
 }) {
@@ -605,7 +750,14 @@ function AssetCard({
   }
 
   return (
-    <li className="asset-card" aria-label={asset.name}>
+    <li className="asset-card" aria-label={asset.name} data-selected={selected || undefined}>
+      {selecting && (
+        <label className="checkbox-label">
+          <input type="checkbox" checked={selected} onChange={onToggle} />
+          <span className="visually-hidden">Select {asset.name}</span>
+          <span aria-hidden="true">Select</span>
+        </label>
+      )}
       <div className="asset-thumb" data-kind={asset.kind}>
         <img src={assetFileURL(asset.id)} alt="" loading="lazy" decoding="async" />
       </div>

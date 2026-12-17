@@ -18,6 +18,7 @@ import {
   maxSceneNameChars,
   renameScene,
   type Asset,
+  type Folder,
   type Scene,
 } from './api.ts';
 import { ConfirmDialog } from './ConfirmDialog.tsx';
@@ -420,7 +421,7 @@ function sceneError(err: unknown): string {
   return 'That didn’t work. Try again.';
 }
 
-function NewSceneDialog({
+export function NewSceneDialog({
   campaignId,
   returnFocusTo,
   onClose,
@@ -432,6 +433,8 @@ function NewSceneDialog({
   onCreated: (scene: Scene) => void;
 }) {
   const [images, setImages] = useState<Asset[] | null | 'error'>(null);
+  const [folders, setFolders] = useState<Folder[]>([]);
+  const [folder, setFolder] = useState('all');
   const [showAll, setShowAll] = useState(false);
   const [picked, setPicked] = useState<Asset | null>(null);
   const [name, setName] = useState('');
@@ -442,6 +445,7 @@ function NewSceneDialog({
   useEffect(() => {
     listAssets().then(
       (lib) => {
+        setFolders(lib.folders);
         setImages(lib.assets);
       },
       () => {
@@ -450,8 +454,13 @@ function NewSceneDialog({
     );
   }, []);
 
+  const inFolder = (a: Asset) =>
+    folder === 'all' || (folder === 'none' ? a.folderId === null : a.folderId === folder);
   const maps = Array.isArray(images) ? images.filter((a) => a.kind === 'map') : [];
-  const choices = Array.isArray(images) ? (showAll ? images : maps) : [];
+  // With no maps at all, every image is offered.
+  const choices = (
+    Array.isArray(images) ? (showAll || maps.length === 0 ? images : maps) : []
+  ).filter(inFolder);
 
   useEffect(() => {
     if (Array.isArray(images)) firstRef.current?.focus();
@@ -511,8 +520,28 @@ function NewSceneDialog({
                 </label>
               )}
             </div>
+            {folders.length > 0 && (
+              <label className="inline-select">
+                Folder
+                <select
+                  value={folder}
+                  onChange={(e) => {
+                    setFolder(e.target.value);
+                  }}
+                >
+                  <option value="all">All folders</option>
+                  <option value="none">No folder</option>
+                  {folders.map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {choices.length === 0 && <p className="hint">Nothing here. Try another folder.</p>}
             <ul className="pick-grid" aria-labelledby="choose-map-label">
-              {(choices.length > 0 ? choices : images).map((a, i) => (
+              {choices.map((a, i) => (
                 <li key={a.id}>
                   <button
                     ref={i === 0 ? firstRef : undefined}
