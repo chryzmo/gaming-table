@@ -612,6 +612,10 @@ button:disabled {
   min-width: 12rem;
 }
 
+.asset-card[data-selected] {
+  outline: 2px solid var(--accent, currentColor);
+}
+
 .folder-manager > summary {
   cursor: pointer;
   width: fit-content;

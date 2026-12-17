@@ -757,7 +757,7 @@ without asking; up to 20 pages at a time, each its own map, named
 to a PNG with a longest edge of at most 4096 pixels (or the server's limit, if
 lower). File-size limits apply before and after conversion. Password-protected
 or unsupported PDFs must be exported to an image first. Only the PNG is sent
-through the existing asset API. No server PDF parser or new infrastructure.
+through the existing asset API. No server PDF parser or new infrastructure. Two or more pages go by default into a folder named after the file (D56), reusing a folder of that name if it exists; the DM can turn that off.
 
 **D56. Library folders are one level deep and belong to the DM.** Approved by
 the maintainer to keep a large library manageable without nesting. A folder

@@ -236,6 +236,10 @@ describe('library', () => {
           ];
           return Response.json(assets.at(-1), { status: 201 });
         },
+        'POST /api/folders': (init) => {
+          const { name } = JSON.parse(init?.body as string) as { name: string };
+          return Response.json({ id: 'fnew', name, count: 0 }, { status: 201 });
+        },
       });
       return fetchSpy;
     }
@@ -259,8 +263,43 @@ describe('library', () => {
         expect(pdfState.rasterized).toEqual(['Atlas page 1.png', 'Atlas page 3.png']);
       });
       expect(await screen.findByRole('listitem', { name: 'Atlas page 3' })).toBeInTheDocument();
-      expect(fetchSpy.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(2);
+      // Two maps and, by default, a folder named after the file to hold them.
+      const posts = fetchSpy.mock.calls.filter(([, init]) => init?.method === 'POST');
+      expect(posts.map(([url]) => (url instanceof Request ? url.url : url.toString()))).toEqual([
+        '/api/folders',
+        '/api/assets',
+        '/api/assets',
+      ]);
+      expect(JSON.parse(posts[0]?.[1]?.body as string)).toEqual({ name: 'Atlas' });
+      for (const post of posts.slice(1)) {
+        expect((post[1]?.body as FormData).get('folderId')).toBe('fnew');
+      }
       expect(pdfState.closed).toBe(1);
+    });
+
+    it('can import pages without a folder', async () => {
+      const fetchSpy = pdfServer();
+      const user = userEvent.setup({ applyAccept: false });
+      renderAt('/library');
+      await screen.findByText(/No images yet/);
+      await user.upload(
+        screen.getByLabelText('Upload images'),
+        new File(['%PDF'], 'Atlas.pdf', { type: 'application/pdf' }),
+      );
+      const dialog = await screen.findByRole('dialog', { name: /Choose pages/ });
+      await user.click(within(dialog).getByRole('checkbox', { name: /Page 1/ }));
+      // A single page never needs a folder of its own.
+      expect(within(dialog).queryByRole('checkbox', { name: /folder named/ })).toBeNull();
+      await user.click(within(dialog).getByRole('checkbox', { name: /Page 2/ }));
+      await user.click(within(dialog).getByRole('checkbox', { name: /folder named “Atlas”/ }));
+      await user.click(within(dialog).getByRole('button', { name: 'Import 2 maps' }));
+      expect(await screen.findByRole('listitem', { name: 'Atlas page 2' })).toBeInTheDocument();
+      const posts = fetchSpy.mock.calls.filter(([, init]) => init?.method === 'POST');
+      expect(posts.map(([url]) => (url instanceof Request ? url.url : url.toString()))).toEqual([
+        '/api/assets',
+        '/api/assets',
+      ]);
+      expect((posts[0]?.[1]?.body as FormData).get('folderId')).toBeNull();
     });
 
     it('imports nothing when the page choice is cancelled', async () => {
@@ -452,6 +491,52 @@ describe('library', () => {
       const card = screen.getByRole('listitem', { name: 'Crypt level 1' });
       expect(card).not.toHaveTextContent('In folder');
     });
+  });
+
+  it('moves several selected images into a folder at once', async () => {
+    const patches: string[] = [];
+    mockServer({
+      'GET /api/auth/session': signedIn,
+      'GET /api/assets': () =>
+        library(
+          [
+            asset('a1', 'Crypt 1', 'map'),
+            asset('a2', 'Crypt 2', 'map'),
+            asset('a3', 'Wolf', 'token'),
+          ],
+          [{ id: 'f1', name: 'Crypts', count: 0 }],
+        ),
+      'PATCH /api/assets/a1': (init) => {
+        patches.push(`a1 ${init?.body as string}`);
+        return Response.json(asset('a1', 'Crypt 1', 'map'));
+      },
+      'PATCH /api/assets/a2': (init) => {
+        patches.push(`a2 ${init?.body as string}`);
+        return Response.json(asset('a2', 'Crypt 2', 'map'));
+      },
+    });
+    const user = userEvent.setup();
+    renderAt('/library');
+    await screen.findByRole('list', { name: 'Images' });
+    await user.click(screen.getByRole('button', { name: 'Select images' }));
+    expect(screen.getByRole('button', { name: 'Move' })).toBeDisabled();
+    await user.click(screen.getByRole('checkbox', { name: 'Select Crypt 1' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Select Crypt 2' }));
+    expect(screen.getByRole('status', { name: '' })).toHaveTextContent('2 selected');
+    await user.selectOptions(screen.getByLabelText('Move to'), 'f1');
+    await user.click(screen.getByRole('button', { name: 'Move' }));
+    await waitFor(() => {
+      expect(patches).toHaveLength(2);
+    });
+    expect(patches).toEqual([
+      'a1 {"kind":"map","name":"Crypt 1","folderId":"f1"}',
+      'a2 {"kind":"map","name":"Crypt 2","folderId":"f1"}',
+    ]);
+    // Selecting everything shown, then leaving select mode.
+    await user.click(screen.getByRole('button', { name: 'Select all shown' }));
+    expect(screen.getByRole('status', { name: '' })).toHaveTextContent('3 selected');
+    await user.click(screen.getByRole('button', { name: 'Done selecting' }));
+    expect(screen.queryByRole('checkbox')).toBeNull();
   });
 
   it('accepts a JPEG the browser reports without a type, leaving the check to the server', async () => {

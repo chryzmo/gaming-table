@@ -1,9 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
+import { maxFolderNameChars } from './api.ts';
 import { FormDialog } from './FormDialog.tsx';
 import type { PdfMap } from './pdfMap.ts';
 
 /** Most pages one PDF can contribute at a time. */
 export const maxPickedPages = 20;
+
+/** The folder a multipage PDF's maps go into: its file name without ".pdf". */
+export function pdfFolderName(filename: string): string {
+  const base = filename.replace(/\.pdf$/i, '').trim();
+  return Array.from(base).slice(0, maxFolderNameChars).join('').trim() || 'PDF maps';
+}
 
 function Thumbnail({ pdf, page }: { pdf: PdfMap; page: number }) {
   const holder = useRef<HTMLSpanElement>(null);
@@ -66,11 +73,13 @@ export function PdfPagePicker({
 }: {
   name: string;
   pdf: PdfMap;
-  onChoose: (pages: number[]) => void;
+  /** `intoFolder`: put the maps in a folder named after the file. */
+  onChoose: (pages: number[], intoFolder: boolean) => void;
   onCancel: () => void;
   returnFocusTo: React.RefObject<HTMLElement | null>;
 }) {
   const [picked, setPicked] = useState<number[]>([]);
+  const [intoFolder, setIntoFolder] = useState(true);
   const pages = Array.from({ length: pdf.pageCount }, (_, i) => i + 1);
   const full = picked.length >= maxPickedPages;
 
@@ -90,7 +99,10 @@ export function PdfPagePicker({
       canSubmit={picked.length > 0}
       error={null}
       onSubmit={() => {
-        onChoose([...picked].sort((a, b) => a - b));
+        onChoose(
+          [...picked].sort((a, b) => a - b),
+          intoFolder && picked.length > 1,
+        );
       }}
       onCancel={onCancel}
       returnFocusTo={returnFocusTo}
@@ -120,6 +132,18 @@ export function PdfPagePicker({
           );
         })}
       </ul>
+      {picked.length > 1 && (
+        <label className="checkbox-label">
+          <input
+            type="checkbox"
+            checked={intoFolder}
+            onChange={(e) => {
+              setIntoFolder(e.target.checked);
+            }}
+          />
+          Put the maps in a folder named “{pdfFolderName(name)}”
+        </label>
+      )}
     </FormDialog>
   );
 }
