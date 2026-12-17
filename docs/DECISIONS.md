@@ -759,6 +759,17 @@ lower). File-size limits apply before and after conversion. Password-protected
 or unsupported PDFs must be exported to an image first. Only the PNG is sent
 through the existing asset API. No server PDF parser or new infrastructure.
 
+**D56. Library folders are one level deep and belong to the DM.** Approved by
+the maintainer to keep a large library manageable without nesting. A folder
+holds images of any kind; an image is in one folder or none. Folders are per DM
+and shared across their campaigns, like the images. Names are 1-40 characters
+and unique per DM ignoring case; a DM can have 100. Deleting a folder never
+deletes images: they return to "no folder" (`ON DELETE SET NULL`). Existing
+images start with no folder. The server checks that a folder named in a request
+belongs to the caller, and answers the same for another DM's folder as for one
+that does not exist. Folder data appears only in the DM's own library API, never
+in guest payloads.
+
 ## Contributions and commercial model
 
 **D55. AGPL-only contributions; sell managed hosting, not a closed tabletop.**

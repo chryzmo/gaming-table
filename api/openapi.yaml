@@ -146,13 +146,18 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [assets, usage, maxUploadBytes, maxDimension]
+                required: [assets, folders, usage, maxUploadBytes, maxDimension]
                 additionalProperties: false
                 properties:
                   assets:
                     type: array
                     items:
                       $ref: '#/components/schemas/Asset'
+                  folders:
+                    type: array
+                    description: The DM's folders by name, with how many images each holds.
+                    items:
+                      $ref: '#/components/schemas/Folder'
                   usage:
                     $ref: '#/components/schemas/AssetUsage'
                   maxUploadBytes:
@@ -186,6 +191,9 @@ paths:
                   type: string
                   maxLength: 80
                   description: Display name. Defaults to the file name without its extension.
+                folderId:
+                  type: string
+                  description: Folder to put the image in. Omit for no folder.
                 file:
                   type: string
                   format: binary
@@ -231,6 +239,7 @@ paths:
         '422':
           description: |
             Invalid `name` (`invalid_name`) or `kind` (`invalid_kind`), a
+            `folderId` that is not one of the DM's folders (`invalid_folder`), a
             damaged image (`invalid_image`), or wider or taller than
             `maxDimension` (`image_too_large`).
           content:
@@ -266,7 +275,7 @@ paths:
           $ref: '#/components/responses/NotFound'
     patch:
       operationId: updateAsset
-      summary: Rename an image or change its kind
+      summary: Rename an image, change its kind or move it to a folder
       requestBody:
         required: true
         content:
@@ -281,6 +290,11 @@ paths:
                 name:
                   type: string
                   maxLength: 80
+                folderId:
+                  type: [string, 'null']
+                  description: |
+                    The folder to move the image into, or `null` to take it out
+                    of its folder. Omit to leave it where it is.
       responses:
         '200':
           description: Updated.
@@ -299,7 +313,9 @@ paths:
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
         '422':
-          description: Invalid `name` (`invalid_name`) or `kind` (`invalid_kind`).
+          description: |
+            Invalid `name` (`invalid_name`) or `kind` (`invalid_kind`), or a
+            `folderId` that is not one of the DM's folders (`invalid_folder`).
           content:
             application/json:
               schema:
@@ -327,6 +343,106 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AssetInUse'
+  /api/folders:
+    post:
+      operationId: createFolder
+      summary: Add a folder to the image library
+      description: |
+        Folders are one level deep and hold images of any kind. A DM can have
+        up to 100; names are unique per DM, ignoring case.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FolderName'
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Folder'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/CrossOrigin'
+        '409':
+          description: |
+            The DM already has a folder with that name (`folder_name_taken`) or
+            has 100 folders (`limit_reached`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          description: Invalid `name` (`invalid_name`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/folders/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+    patch:
+      operationId: renameFolder
+      summary: Rename a folder
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FolderName'
+      responses:
+        '200':
+          description: Renamed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Folder'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/CrossOrigin'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The DM already has a folder with that name (`folder_name_taken`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '422':
+          description: Invalid `name` (`invalid_name`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    delete:
+      operationId: deleteFolder
+      summary: Delete a folder, keeping its images
+      description: Images in the folder are not deleted; they have no folder afterwards.
+      responses:
+        '204':
+          description: Deleted.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/CrossOrigin'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /api/assets/{id}/file:
     parameters:
       - name: id
@@ -1250,7 +1366,7 @@ components:
       description: Groups the library only; any image can be used anywhere.
     Asset:
       type: object
-      required: [id, kind, name, mime, width, height, bytes, createdAt, updatedAt, uses]
+      required: [id, kind, name, mime, width, height, bytes, folderId, createdAt, updatedAt, uses]
       additionalProperties: false
       properties:
         id:
@@ -1258,6 +1374,9 @@ components:
           description: Opaque identifier.
         kind:
           $ref: '#/components/schemas/AssetKind'
+        folderId:
+          type: [string, 'null']
+          description: The folder holding the image, or null.
         name:
           type: string
         mime:
@@ -1285,6 +1404,28 @@ components:
             or on tokens, ordered by campaign and scene name. Empty when unused.
           items:
             $ref: '#/components/schemas/AssetUse'
+    Folder:
+      type: object
+      required: [id, name, count]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          description: Opaque identifier.
+        name:
+          type: string
+          maxLength: 40
+        count:
+          type: integer
+          description: Number of images in the folder.
+    FolderName:
+      type: object
+      required: [name]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          maxLength: 40
     AssetUse:
       type: object
       required: [campaignId, campaignName, sceneId, sceneName, map, tokens]

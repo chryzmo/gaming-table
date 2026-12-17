@@ -2,6 +2,7 @@ package asset
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -66,12 +67,16 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	route("PATCH /api/assets/{id}", h.update)
 	route("DELETE /api/assets/{id}", h.delete)
 	route("GET /api/assets/{id}/file", h.file)
+	route("POST /api/folders", h.createFolder)
+	route("PATCH /api/folders/{id}", h.renameFolder)
+	route("DELETE /api/folders/{id}", h.deleteFolder)
 }
 
 // ListResponse is the body of GET /api/assets.
 type ListResponse struct {
-	Assets []Asset `json:"assets"`
-	Usage  Usage   `json:"usage"`
+	Assets  []Asset  `json:"assets"`
+	Folders []Folder `json:"folders"`
+	Usage   Usage    `json:"usage"`
 	// MaxUploadBytes is the largest file accepted.
 	MaxUploadBytes int64 `json:"maxUploadBytes"`
 	// MaxDimension is the largest width or height accepted, in pixels.
@@ -89,6 +94,26 @@ type InUseResponse struct {
 type UpdateRequest struct {
 	Kind string `json:"kind"`
 	Name string `json:"name"`
+	// FolderID moves the image into a folder, or out of any folder when
+	// null. Leaving it out keeps the image where it is.
+	FolderID OptionalID `json:"folderId"`
+}
+
+// OptionalID is a JSON value that may be missing, null or an ID.
+type OptionalID struct {
+	Set bool
+	ID  *string
+}
+
+// UnmarshalJSON records that the field was present.
+func (o *OptionalID) UnmarshalJSON(b []byte) error {
+	o.Set = true
+	return json.Unmarshal(b, &o.ID)
+}
+
+// FolderRequest is the body of POST /api/folders and PATCH /api/folders/{id}.
+type FolderRequest struct {
+	Name string `json:"name"`
 }
 
 func (h *Handler) list(w http.ResponseWriter, r *http.Request, dm auth.Account) {
@@ -102,8 +127,13 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, dm auth.Account) 
 		h.fail(w, r, err)
 		return
 	}
+	fs, err := h.store.Folders(r.Context(), dm.ID)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
 	httpapi.WriteJSON(w, http.StatusOK, ListResponse{
-		Assets: as, Usage: u, MaxUploadBytes: h.store.limits.MaxUploadBytes, MaxDimension: MaxDimension,
+		Assets: as, Folders: fs, Usage: u, MaxUploadBytes: h.store.limits.MaxUploadBytes, MaxDimension: MaxDimension,
 	})
 }
 
@@ -128,7 +158,7 @@ func (h *Handler) writeWithUses(w http.ResponseWriter, r *http.Request, dm auth.
 }
 
 // upload accepts multipart/form-data with the fields "kind", optional
-// "name" (defaults to the file name) and "file".
+// "name" (defaults to the file name), optional "folderId" and "file".
 func (h *Handler) upload(w http.ResponseWriter, r *http.Request, dm auth.Account) {
 	if blocked, retry := h.uploads.Blocked(dm.ID); blocked {
 		httpapi.TooManyRequests(w, retry, "too many uploads; try again later")
@@ -153,7 +183,7 @@ func (h *Handler) upload(w http.ResponseWriter, r *http.Request, dm auth.Account
 		httpapi.WriteError(w, http.StatusBadRequest, "invalid_request", "malformed upload")
 		return
 	}
-	var kind, name, filename string
+	var kind, name, folderID, filename string
 	var data []byte
 	for {
 		part, err := mr.NextPart()
@@ -165,16 +195,19 @@ func (h *Handler) upload(w http.ResponseWriter, r *http.Request, dm auth.Account
 			return
 		}
 		switch part.FormName() {
-		case "kind", "name":
+		case "kind", "name", "folderId":
 			v, err := io.ReadAll(io.LimitReader(part, maxFieldBytes+1))
 			if err != nil || len(v) > maxFieldBytes {
 				httpapi.WriteError(w, http.StatusBadRequest, "invalid_request", "malformed upload")
 				return
 			}
-			if part.FormName() == "kind" {
+			switch part.FormName() {
+			case "kind":
 				kind = string(v)
-			} else {
+			case "name":
 				name = string(v)
+			default:
+				folderID = string(v)
 			}
 		case "file":
 			if data != nil {
@@ -200,7 +233,11 @@ func (h *Handler) upload(w http.ResponseWriter, r *http.Request, dm auth.Account
 	if strings.TrimSpace(name) == "" {
 		name = NameFromFilename(filename)
 	}
-	a, err := h.store.Create(r.Context(), dm.ID, kind, name, bytes.NewReader(data))
+	var folder *string
+	if folderID != "" {
+		folder = &folderID
+	}
+	a, err := h.store.Create(r.Context(), dm.ID, kind, name, folder, bytes.NewReader(data))
 	if err != nil {
 		h.fail(w, r, err)
 		return
@@ -228,7 +265,8 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request, dm auth.Account
 	if !httpapi.DecodeJSON(w, r, &req) {
 		return
 	}
-	a, err := h.store.Update(r.Context(), dm.ID, r.PathValue("id"), req.Kind, req.Name)
+	a, err := h.store.Update(r.Context(), dm.ID, r.PathValue("id"), req.Kind, req.Name,
+		FolderChange{Set: req.FolderID.Set, ID: req.FolderID.ID})
 	if err != nil {
 		h.fail(w, r, err)
 		return
@@ -245,6 +283,49 @@ func (h *Handler) delete(w http.ResponseWriter, r *http.Request, dm auth.Account
 	h.logger.InfoContext(r.Context(), "asset deleted", "dm_id", dm.ID, "asset_id", id)
 	if h.onDeleted != nil {
 		h.onDeleted(dm.ID, id)
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) createFolder(w http.ResponseWriter, r *http.Request, dm auth.Account) {
+	var req FolderRequest
+	if !httpapi.DecodeJSON(w, r, &req) {
+		return
+	}
+	f, err := h.store.CreateFolder(r.Context(), dm.ID, req.Name)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpapi.WriteJSON(w, http.StatusCreated, f)
+}
+
+func (h *Handler) renameFolder(w http.ResponseWriter, r *http.Request, dm auth.Account) {
+	var req FolderRequest
+	if !httpapi.DecodeJSON(w, r, &req) {
+		return
+	}
+	f, err := h.store.RenameFolder(r.Context(), dm.ID, r.PathValue("id"), req.Name)
+	if errors.Is(err, ErrFolderNotFound) {
+		httpapi.NotFound(w)
+		return
+	}
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpapi.WriteJSON(w, http.StatusOK, f)
+}
+
+func (h *Handler) deleteFolder(w http.ResponseWriter, r *http.Request, dm auth.Account) {
+	err := h.store.DeleteFolder(r.Context(), dm.ID, r.PathValue("id"))
+	if errors.Is(err, ErrFolderNotFound) {
+		httpapi.NotFound(w)
+		return
+	}
+	if err != nil {
+		h.fail(w, r, err)
+		return
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -301,6 +382,15 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 			ErrorResponse: httpapi.ErrorResponse{Error: httpapi.ErrorBody{Code: "asset_in_use", Message: inUseMessage(uses)}},
 			Uses:          uses,
 		})
+	case errors.Is(err, ErrFolderNotFound):
+		// A folder named in a request body that is missing or not the DM's.
+		httpapi.WriteError(w, http.StatusUnprocessableEntity, "invalid_folder", err.Error())
+	case errors.Is(err, ErrInvalidFolderName):
+		httpapi.WriteError(w, http.StatusUnprocessableEntity, "invalid_name", err.Error())
+	case errors.Is(err, ErrFolderNameTaken):
+		httpapi.WriteError(w, http.StatusConflict, "folder_name_taken", err.Error())
+	case errors.Is(err, ErrFolderLimitReached):
+		httpapi.WriteError(w, http.StatusConflict, "limit_reached", err.Error())
 	case errors.Is(err, ErrQuota):
 		httpapi.WriteError(w, http.StatusConflict, "quota_exceeded", err.Error())
 	case errors.Is(err, ErrLimitReached):
