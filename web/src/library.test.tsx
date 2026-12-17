@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppRoutes } from './App.tsx';
-import type { Asset } from './api.ts';
+import type { Asset, Folder } from './api.ts';
 import type { PdfMap } from './pdfMap.ts';
 import { SessionProvider } from './session.tsx';
 
@@ -54,6 +54,7 @@ function asset(id: string, name: string, kind: Asset['kind'], uses: Asset['uses'
     width: 2048,
     height: 1536,
     bytes: 3 << 20,
+    folderId: null,
     createdAt: '2026-12-08T00:00:00Z',
     updatedAt: '2026-12-08T00:00:00Z',
     uses,
@@ -77,9 +78,10 @@ const tomb = {
   tokens: 1,
 };
 
-function library(assets: Asset[]) {
+function library(assets: Asset[], folders: Folder[] = []) {
   return Response.json({
     assets,
+    folders,
     usage: { bytes: 3 << 20, quotaBytes: 1 << 30, count: assets.length, maxCount: 2000 },
     maxUploadBytes: 20 << 20,
     maxDimension: 8192,
@@ -323,6 +325,132 @@ describe('library', () => {
         new File(['nope'], 'bad.pdf', { type: 'application/pdf' }),
       );
       expect(await screen.findByRole('alert')).toHaveTextContent('Could not import the PDF page');
+    });
+  });
+
+  describe('folders', () => {
+    const crypts: Folder = { id: 'f1', name: 'Crypts', count: 1 };
+    const inCrypts: Asset = { ...asset('a1', 'Crypt level 1', 'map'), folderId: 'f1' };
+
+    it('shows one folder at a time and uploads into the folder being viewed', async () => {
+      const fetchSpy = mockServer({
+        'GET /api/auth/session': signedIn,
+        'GET /api/assets': () => library([inCrypts, asset('a2', 'Wolf', 'token')], [crypts]),
+        'POST /api/assets': () => Response.json(asset('a3', 'New', 'map'), { status: 201 }),
+      });
+      const user = userEvent.setup();
+      renderAt('/library');
+      const grid = await screen.findByRole('list', { name: 'Images' });
+      expect(within(grid).getByRole('listitem', { name: 'Crypt level 1' })).toHaveTextContent(
+        'In folder “Crypts”',
+      );
+
+      await user.selectOptions(screen.getByLabelText('Folder'), 'f1');
+      expect(within(grid).getAllByRole('listitem')).toHaveLength(1);
+      expect(screen.getByLabelText('Upload into')).toHaveValue('f1');
+      await user.selectOptions(screen.getByLabelText('Folder'), 'none');
+      expect(within(grid).getByText('Wolf')).toBeInTheDocument();
+      expect(screen.getByLabelText('Upload into')).toHaveValue('');
+
+      await user.selectOptions(screen.getByLabelText('Upload into'), 'f1');
+      await user.upload(screen.getByLabelText('Upload images'), png('New.png'));
+      await waitFor(() => {
+        expect(fetchSpy.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true);
+      });
+      const post = fetchSpy.mock.calls.find(([, init]) => init?.method === 'POST');
+      expect((post?.[1]?.body as FormData).get('folderId')).toBe('f1');
+    });
+
+    it('moves an image to a folder when editing it, and only then sends the folder', async () => {
+      const bodies: unknown[] = [];
+      mockServer({
+        'GET /api/auth/session': signedIn,
+        'GET /api/assets': () => library([asset('a2', 'Wolf', 'token')], [crypts]),
+        'PATCH /api/assets/a2': (init) => {
+          bodies.push(JSON.parse(init?.body as string));
+          return Response.json(asset('a2', 'Wolf', 'token'));
+        },
+      });
+      const user = userEvent.setup();
+      renderAt('/library');
+      const card = await screen.findByRole('listitem', { name: 'Wolf' });
+      await user.click(within(card).getByRole('button', { name: 'Options for Wolf' }));
+      await user.click(screen.getByRole('button', { name: 'Edit' }));
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+      await user.click(within(card).getByRole('button', { name: 'Options for Wolf' }));
+      await user.click(screen.getByRole('button', { name: 'Edit' }));
+      await user.selectOptions(within(card).getByLabelText('Folder'), 'f1');
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => {
+        expect(bodies).toHaveLength(2);
+      });
+      expect(bodies[0]).toEqual({ kind: 'token', name: 'Wolf' });
+      expect(bodies[1]).toEqual({ kind: 'token', name: 'Wolf', folderId: 'f1' });
+    });
+
+    it('creates, renames and deletes folders, keeping their images', async () => {
+      let folders: Folder[] = [crypts];
+      const calls: string[] = [];
+      mockServer({
+        'GET /api/auth/session': signedIn,
+        'GET /api/assets': () => library([inCrypts], folders),
+        'POST /api/folders': (init) => {
+          const { name } = JSON.parse(init?.body as string) as { name: string };
+          if (name === 'Crypts') {
+            return Response.json(
+              { error: { code: 'folder_name_taken', message: 'taken' } },
+              { status: 409 },
+            );
+          }
+          calls.push(`create ${name}`);
+          folders = [...folders, { id: 'f2', name, count: 0 }];
+          return Response.json(folders[1], { status: 201 });
+        },
+        'PATCH /api/folders/f2': (init) => {
+          const { name } = JSON.parse(init?.body as string) as { name: string };
+          calls.push(`rename ${name}`);
+          folders = [crypts, { id: 'f2', name, count: 0 }];
+          return Response.json(folders[1]);
+        },
+        'DELETE /api/folders/f1': () => {
+          calls.push('delete f1');
+          folders = folders.filter((f) => f.id !== 'f1');
+          inCrypts.folderId = null;
+          return new Response(null, { status: 204 });
+        },
+      });
+      const user = userEvent.setup();
+      renderAt('/library');
+      await screen.findByRole('list', { name: 'Images' });
+      await user.click(screen.getByText('Manage folders'));
+
+      await user.type(screen.getByLabelText('New folder'), 'Crypts');
+      await user.click(screen.getByRole('button', { name: 'Add folder' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'You already have a folder with that name.',
+      );
+
+      await user.clear(screen.getByLabelText('New folder'));
+      await user.type(screen.getByLabelText('New folder'), 'Harbour');
+      await user.click(screen.getByRole('button', { name: 'Add folder' }));
+      const harbour = await screen.findByRole('listitem', { name: 'Harbour' });
+
+      await user.click(within(harbour).getByRole('button', { name: 'Rename Harbour' }));
+      await user.clear(screen.getByLabelText('Folder name'));
+      await user.type(screen.getByLabelText('Folder name'), 'Docks');
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+      expect(await screen.findByRole('listitem', { name: 'Docks' })).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: 'Delete Crypts' }));
+      expect(screen.getByText(/will not be deleted/)).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Delete folder' }));
+      await waitFor(() => {
+        expect(screen.queryByRole('listitem', { name: 'Crypts' })).not.toBeInTheDocument();
+      });
+      expect(calls).toEqual(['create Harbour', 'rename Docks', 'delete f1']);
+      // The image is still listed, without a folder.
+      const card = screen.getByRole('listitem', { name: 'Crypt level 1' });
+      expect(card).not.toHaveTextContent('In folder');
     });
   });
 

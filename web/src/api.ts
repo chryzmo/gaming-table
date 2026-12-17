@@ -347,6 +347,8 @@ export interface Asset {
   width: number;
   height: number;
   bytes: number;
+  /** The folder holding the image, if any. */
+  folderId: string | null;
   createdAt: string;
   updatedAt: string;
   /** The scenes showing the image, as their map or on tokens. */
@@ -365,8 +367,17 @@ export interface AssetUse {
   tokens: number;
 }
 
+/** A folder in the DM's library; one level, any kind of image. */
+export interface Folder {
+  id: string;
+  name: string;
+  /** How many images it holds. */
+  count: number;
+}
+
 export interface AssetLibrary {
   assets: Asset[];
+  folders: Folder[];
   usage: { bytes: number; quotaBytes: number; count: number; maxCount: number };
   maxUploadBytes: number;
   maxDimension: number;
@@ -398,6 +409,18 @@ function parseAssetUse(value: unknown): AssetUse {
   throw new ApiError(0, 'invalid_response', 'unexpected response from server');
 }
 
+function parseFolder(value: unknown): Folder {
+  if (
+    isRecord(value) &&
+    typeof value.id === 'string' &&
+    typeof value.name === 'string' &&
+    typeof value.count === 'number'
+  ) {
+    return { id: value.id, name: value.name, count: value.count };
+  }
+  throw new ApiError(0, 'invalid_response', 'unexpected response from server');
+}
+
 export function parseAsset(value: unknown): Asset {
   if (
     isRecord(value) &&
@@ -419,6 +442,7 @@ export function parseAsset(value: unknown): Asset {
       width: value.width,
       height: value.height,
       bytes: value.bytes,
+      folderId: typeof value.folderId === 'string' ? value.folderId : null,
       createdAt: value.createdAt,
       updatedAt: value.updatedAt,
       uses: Array.isArray(value.uses) ? value.uses.map(parseAssetUse) : [],
@@ -442,6 +466,7 @@ export async function listAssets(): Promise<AssetLibrary> {
   ) {
     return {
       assets: body.assets.map(parseAsset),
+      folders: Array.isArray(body.folders) ? body.folders.map(parseFolder) : [],
       usage: {
         bytes: body.usage.bytes,
         quotaBytes: body.usage.quotaBytes,
@@ -455,18 +480,44 @@ export async function listAssets(): Promise<AssetLibrary> {
   throw new ApiError(0, 'invalid_response', 'unexpected response from server');
 }
 
-export async function uploadAsset(file: File, kind: AssetKind, name?: string): Promise<Asset> {
+export async function uploadAsset(
+  file: File,
+  kind: AssetKind,
+  name?: string,
+  folderId?: string | null,
+): Promise<Asset> {
   const form = new FormData();
   form.append('kind', kind);
   if (name !== undefined) form.append('name', name);
+  if (folderId) form.append('folderId', folderId);
   form.append('file', file);
   return parseAsset(await apiRequest('POST', '/api/assets', form));
 }
 
-export async function updateAsset(id: string, kind: AssetKind, name: string): Promise<Asset> {
-  return parseAsset(
-    await apiRequest('PATCH', `/api/assets/${encodeURIComponent(id)}`, { kind, name }),
-  );
+/** Changes an image; `folderId` moves it (null: out of its folder), undefined leaves it. */
+export async function updateAsset(
+  id: string,
+  kind: AssetKind,
+  name: string,
+  folderId?: string | null,
+): Promise<Asset> {
+  const body = folderId === undefined ? { kind, name } : { kind, name, folderId };
+  return parseAsset(await apiRequest('PATCH', `/api/assets/${encodeURIComponent(id)}`, body));
+}
+
+export const maxFolderNameChars = 40;
+
+export async function createFolder(name: string): Promise<Folder> {
+  return parseFolder(await apiRequest('POST', '/api/folders', { name }));
+}
+
+export async function renameFolder(id: string, name: string): Promise<Folder> {
+  return parseFolder(await apiRequest('PATCH', `/api/folders/${encodeURIComponent(id)}`, { name }));
+}
+
+/** Deletes a folder; its images are kept and leave it. */
+export async function deleteFolder(id: string): Promise<void> {
+  await apiRequest('DELETE', `/api/folders/${encodeURIComponent(id)}`);
 }
 
 export async function deleteAsset(id: string): Promise<void> {

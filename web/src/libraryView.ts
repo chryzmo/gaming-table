@@ -8,18 +8,28 @@ export type LibrarySort = 'newest' | 'oldest' | 'name' | 'most-used';
  */
 export type LibraryUsage = 'any' | 'unused' | (string & {});
 
+/** Which folder to show: all of them, images in none ('none'), or one (its id). */
+export type LibraryFolder = 'all' | 'none' | (string & {});
+
 export interface LibraryView {
   kind: AssetKind | 'all';
+  folder: LibraryFolder;
   query: string;
   usage: LibraryUsage;
   sort: LibrarySort;
 }
 
-export const defaultView: LibraryView = { kind: 'all', query: '', usage: 'any', sort: 'newest' };
+export const defaultView: LibraryView = {
+  kind: 'all',
+  folder: 'all',
+  query: '',
+  usage: 'any',
+  sort: 'newest',
+};
 
 /** True when anything narrows the list beyond the chosen kind. */
 export function isNarrowed(v: LibraryView): boolean {
-  return v.query.trim() !== '' || v.usage !== 'any';
+  return v.query.trim() !== '' || v.usage !== 'any' || v.folder !== 'all';
 }
 
 const sceneCount = (a: Asset) => a.uses.length;
@@ -34,6 +44,9 @@ export function viewAssets(assets: Asset[], v: LibraryView): Asset[] {
   const query = v.query.trim().toLocaleLowerCase();
   const shown = assets.filter((a) => {
     if (v.kind !== 'all' && a.kind !== v.kind) return false;
+    if (v.folder === 'none' ? a.folderId !== null : v.folder !== 'all' && a.folderId !== v.folder) {
+      return false;
+    }
     if (query !== '' && !a.name.toLocaleLowerCase().includes(query)) return false;
     if (v.usage === 'unused') return a.uses.length === 0;
     if (v.usage !== 'any') return a.uses.some((u) => u.campaignId === v.usage);

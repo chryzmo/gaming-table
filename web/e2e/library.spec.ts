@@ -131,6 +131,71 @@ test('a DM uploads images privately; metadata is removed', async ({ browser }) =
   }
 });
 
+test('a DM organizes images into folders that other DMs cannot see', async ({ browser }) => {
+  const ownerContext = await browser.newContext();
+  const otherContext = await browser.newContext();
+  try {
+    const page = await ownerContext.newPage();
+    await signIn(page, e2eDM);
+    await page
+      .getByRole('navigation', { name: 'Main' })
+      .getByRole('link', { name: 'Library' })
+      .click();
+    await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible();
+
+    const folder = uniqueName('Crypts');
+    const image = uniqueName('Crypt map');
+    await page.getByText('Manage folders').click();
+    await page.getByLabel('New folder').fill(folder);
+    await page.getByRole('button', { name: 'Add folder' }).click();
+    await expect(page.getByRole('listitem', { name: folder })).toContainText('0 images');
+
+    // Viewing a folder makes uploads go into it.
+    await page
+      .getByRole('combobox', { name: 'Folder', exact: true })
+      .selectOption({ label: `${folder} (0)` });
+    await expect(page.getByLabel('Upload into')).toHaveText(new RegExp(folder));
+    await page.getByLabel('Upload images').setInputFiles({
+      name: `${image}.png`,
+      mimeType: 'image/png',
+      buffer: tinyPNG,
+    });
+    const card = page.getByRole('listitem', { name: image });
+    await expect(card).toContainText(`In folder “${folder}”`);
+    await expect(page.getByRole('listitem', { name: folder })).toContainText('1 image');
+
+    // Another DM sees neither the folder nor the image, and cannot use the folder.
+    const other = await otherContext.newPage();
+    await signIn(other, e2eOtherDM);
+    const otherList = (await (await other.request.get('/api/assets')).json()) as {
+      folders: { name: string }[];
+    };
+    expect(otherList.folders.map((f) => f.name)).not.toContain(folder);
+    const ownList = (await (await page.request.get('/api/assets')).json()) as {
+      folders: { id: string; name: string }[];
+    };
+    const folderId = ownList.folders.find((f) => f.name === folder)?.id;
+    if (!folderId) throw new Error('folder not listed');
+    expect((await other.request.delete(`/api/folders/${folderId}`)).status()).toBe(404);
+
+    // Deleting the folder keeps the image.
+    await page.getByRole('button', { name: `Delete ${folder}` }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Delete folder' }).click();
+    await expect(page.getByRole('listitem', { name: folder })).toHaveCount(0);
+    await page.getByRole('combobox', { name: 'Folder', exact: true }).selectOption('all');
+    await expect(card).toBeVisible();
+    await expect(card).not.toContainText('In folder');
+
+    await card.getByRole('button', { name: `Options for ${image}` }).click();
+    await card.getByRole('button', { name: 'Delete' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Delete image' }).click();
+    await expect(card).toHaveCount(0);
+  } finally {
+    await ownerContext.close();
+    await otherContext.close();
+  }
+});
+
 test('the DM imports a PDF map from the live table without closing its WebSocket', async ({
   page,
 }) => {
