@@ -125,6 +125,24 @@ describe('library', () => {
     expect(screen.getByRole('button', { name: 'Tokens' })).toHaveAttribute('aria-pressed', 'true');
   });
 
+  it('uploads as the kind being viewed, until changed', async () => {
+    mockServer({ 'GET /api/auth/session': signedIn, 'GET /api/assets': () => library([]) });
+    const user = userEvent.setup();
+    renderAt('/library');
+    await screen.findByText(/No images yet/);
+    const uploadAs = screen.getByLabelText('Upload as');
+    expect(uploadAs).toHaveValue('map');
+    await user.click(screen.getByRole('button', { name: 'Tokens' }));
+    expect(uploadAs).toHaveValue('token');
+    await user.click(screen.getByRole('button', { name: 'Images' }));
+    expect(uploadAs).toHaveValue('image');
+    // "All" has no kind of its own, so the last choice stays.
+    await user.click(screen.getByRole('button', { name: 'All' }));
+    expect(uploadAs).toHaveValue('image');
+    await user.selectOptions(uploadAs, 'map');
+    expect(uploadAs).toHaveValue('map');
+  });
+
   it('uploads chosen files as the selected kind', async () => {
     let assets: Asset[] = [];
     const fetchSpy = mockServer({
